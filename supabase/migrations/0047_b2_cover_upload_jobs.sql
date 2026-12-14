@@ -25,8 +25,8 @@ begin
     raise exception 'not allowed' using errcode = '42501';
   end if;
   select content_rating into rating from series where id = p_series_id;
-  if rating not in ('everyone','teen','mature') then raise exception 'invalid content rating'; end if;
-  if p_mime_type not in ('image/jpeg','image/png','image/webp') or p_expected_size < 1 or p_expected_size > 8388608 then
+  if rating is null or rating not in ('everyone','teen','mature') then raise exception 'invalid content rating'; end if;
+  if p_object_key is null or p_mime_type is null or p_expected_size is null or p_mime_type not in ('image/jpeg','image/png','image/webp') or p_expected_size < 1 or p_expected_size > 8388608 then
     raise exception 'invalid cover metadata';
   end if;
   if p_object_key !~ ('^' || case when rating = 'mature' then 'restricted/' else '' end ||
