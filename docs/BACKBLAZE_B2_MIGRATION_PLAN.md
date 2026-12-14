@@ -20,12 +20,32 @@ B2 bucket ACLs are bucket-level only. A bucket is private or public-read; object
 
 Do not attempt to make individual objects public/private within one bucket.
 
+## Repository audit: current R2 coupling
+
+The current application storage module (`src/lib/r2.ts`) uses the AWS SDK S3 client and presigned PUT/GET operations, but its client is hard-wired to the Cloudflare R2 endpoint and R2 credential names. Its public/private bucket resolver currently reads `R2_BUCKET` and `R2_PRIVATE_BUCKET`.
+
+The processor (`workers/processor/src/index.ts`) is more tightly coupled: its environment types and all object operations use native Cloudflare `R2Bucket` bindings (`get`, `head`, `delete`, `list`). Its Wrangler config binds `MEDIA` and `MEDIA_PRIVATE` directly to R2 and documents R2 bucket notification commands. Replacing only the app's endpoint would leave image validation, cover processing, cleanup, orphan scanning, and account purge dependent on R2.
+
+The existing processor tests mock the native R2Bucket API. They will need a B2/S3-compatible storage adapter and corresponding mock tests rather than a superficial environment-variable change.
+
+The app package already depends on `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`. The processor package currently does not declare either dependency. Any processor-side S3 client must be added deliberately and tested against the Cloudflare Workers runtime/build target.
+
+The CDN helper builds public URLs from `NEXT_PUBLIC_CDN_URL`. It must be changed only after the public B2 delivery hostname and its TLS/CDN arrangement are decided. Restricted media must continue to use authenticated application routes and short-lived signed GET URLs.
+
+## Bucket configuration observed in the account
+
+The dashboard screenshot supplied during this investigation showed two existing buckets, `m2m-media` and `m2m-media-private`, both currently marked **Private**, in region `eu-central-003`.
+
+This is safe as an initial state, but it is not yet a working public-media delivery configuration. Before enabling ordinary public CDN delivery, create or designate a separate public-read bucket for non-restricted assets. Keep `m2m-media-private` private. Do not change either bucket's access setting until the exact public delivery path and security checks are ready.
+
 ## Processor event blocker
 
 The existing processor consumes Cloudflare R2 object-create notifications from Cloudflare Queues. Backblaze documents Event Notifications, but currently says customers must contact Support to request access. These notifications are not a drop-in replacement for Cloudflare R2-to-Queues bindings.
 
+The account dashboard link currently redirects to Backblaze's documentation article; that behavior alone does not confirm whether Event Notifications are enabled. Re-check the actual configuration UI or API after Support responds.
+
 Before implementing the processor integration, choose and test one:
-1. Request and confirm Backblaze Event Notifications access and design a secure webhook receiver/forwarder; or
+1. Confirm Backblaze Event Notifications access and design a secure webhook receiver/forwarder; or
 2. Implement a durable polling/reconciliation design that discovers pending chapter uploads and pending covers without relying on an upload event.
 
 Do not deploy a storage-only change while leaving the existing processor dependent on R2 event delivery.
