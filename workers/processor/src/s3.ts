@@ -47,7 +47,7 @@ export class B2S3 {
     const qs = canonicalQuery(query);
     const url = new URL(this.endpoint.origin + path + (qs ? "?" + qs : ""));
     const now = new Date();
-    const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
     const date = amzDate.slice(0, 8);
     const payloadHash = await sha256("");
     const host = this.endpoint.host;
@@ -57,13 +57,13 @@ export class B2S3 {
       host,
       "x-amz-content-sha256": payloadHash,
       "x-amz-date": amzDate,
-    };
+    }; */
     const names = Object.keys(allHeaders).map(k => k.toLowerCase()).sort();
-    const canonicalHeaders = names.map(k => `${k}:${allHeaders[k].trim().replace(/\\s+/g, " ")}\\n`).join("");
+    const canonicalHeaders = names.map(k => `${k}:${allHeaders[k].trim().replace(/\s+/g, " ")}\\n`).join("");
     const signedHeaders = names.join(";");
-    const canonicalRequest = [method, path, qs, canonicalHeaders, signedHeaders, payloadHash].join("\\n");
+    const canonicalRequest = [method, path, qs, canonicalHeaders, signedHeaders, payloadHash].join("\n");
     const scope = `${date}/${this.config.region}/s3/aws4_request`;
-    const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256(canonicalRequest)].join("\\n");
+    const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256(canonicalRequest)].join("\n");
     const kDate = await hmac(encoder.encode("AWS4" + this.config.applicationKey), date);
     const kRegion = await hmac(kDate, this.config.region);
     const kService = await hmac(kRegion, "s3");
