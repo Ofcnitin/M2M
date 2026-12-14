@@ -113,7 +113,7 @@ async function processCover(env:Env,s3:B2S3,job:{id:string;series_id:string;obje
 async function processKey(env:Env,s3:B2S3,key:string) {
   const kind=classifyKey(key);
   if(kind==="chapter") return processChapter(env,s3,key);
-  if(kind==="cover") return processCover(env,s3,key,COVER_KEY.exec(key)![1]);
+  if(kind==="cover") throw new Error("Cover objects must be processed through their registered cover_upload_jobs row");
   console.warn(JSON.stringify({evt:"unexpected_key",key}));
 }
 async function deleteAllVersions(s3:B2S3,bucket:string,key:string) {
@@ -186,7 +186,7 @@ async function processPendingCovers(env:Env,s3:B2S3) {
     }
   }
 }
-async function deletePrefix(s3:B2S3,bucket:string,prefix:string) {
+export async function deletePrefix(s3:B2S3,bucket:string,prefix:string) {
   let token:string|undefined,pages=0;
   do {
     const page=await s3.listObjects(bucket,prefix,token,500);
@@ -199,8 +199,9 @@ async function stillDue(env:Env,id:string) {
   const rows=await db<{user_id:string}[]>(env,`account_deletion_requests?select=user_id&user_id=eq.${id}&scheduled_for=lte.${encodeURIComponent(new Date().toISOString())}`);
   return rows.length===1;
 }
-async function runAccountPurge(env:Env,s3:B2S3,limit=20) {
+export async function runAccountPurge(env:Env,s3:B2S3,limit=20): Promise<number> {
   const due=await db<{user_id:string;ticket_ids:string[]}[]>(env,"rpc/accounts_due_for_deletion",{method:"POST",body:JSON.stringify({p_limit:limit})});
+  let done=0;
   for(const a of due) {
     try {
       if(!UUID.test(a.user_id) || !(a.ticket_ids??[]).every(t=>UUID.test(t))) throw new Error("Unexpected account/ticket id format");
@@ -212,8 +213,10 @@ async function runAccountPurge(env:Env,s3:B2S3,limit=20) {
       if(!await stillDue(env,a.user_id)) continue;
       const res=await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${a.user_id}`,{method:"DELETE",headers:{apikey:env.SUPABASE_SERVICE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_KEY}`}});
       if(!res.ok && res.status!==404) throw new Error(`Auth delete failed: ${res.status}`);
+      done++;
     } catch(e) { console.error(JSON.stringify({evt:"account_purge_failed",user:a.user_id,error:String(e).slice(0,300)})); }
   }
+  return done;
 }
 export default {
   async scheduled(event:ScheduledController,env:Env) {
