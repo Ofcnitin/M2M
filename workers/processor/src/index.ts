@@ -1,6 +1,6 @@
 // B2-backed media processor. All storage access uses the S3-compatible B2 API.
 import { inspect } from "./image";
-import { CHAPTER_KEY, COVER_KEY, classifyKey, isRetryableStatus, retryDelaySeconds } from "./policy";
+import { classifyKey, isRetryableStatus, retryDelaySeconds } from "./policy";
 import { B2S3, type ListedObject } from "./s3";
 
 export interface Env {
