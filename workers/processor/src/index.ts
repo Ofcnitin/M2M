@@ -82,16 +82,33 @@ async function processChapter(env:Env,s3:B2S3,key:string) {
   if(all.some(x=>x.processing_status==="failed")) await db(env,gate,{method:"PATCH",body:JSON.stringify({publication_status:"failed"})});
   else if(all.length && all.every(x=>x.processing_status==="ready")) await db(env,gate,{method:"PATCH",body:JSON.stringify({publication_status:"draft"})});
 }
-async function processCover(env:Env,s3:B2S3,key:string,seriesId:string) {
+async function processCover(env:Env,s3:B2S3,job:{id:string;series_id:string;object_key:string;mime_type:string;expected_size:number}) {
+  const {id,series_id:seriesId,object_key:key,mime_type:mimeType,expected_size:expectedSize}=job;
   const rating=await ratingForSeries(env,seriesId), bucket=await resolveBucket(env,key,rating);
-  const head=await readHead(s3,bucket,key); if(!head) return;
+  const head=await readHead(s3,bucket,key);
+  if(!head) {
+    if(Date.now()-Date.parse((job as any).created_at)>2*3600_000) {
+      await db(env,`cover_upload_jobs?id=eq.${id}`,{method:"PATCH",body:JSON.stringify({status:"failed",last_error:"Upload object did not arrive within two hours",updated_at:new Date().toISOString()})});
+    } else {
+      await db(env,`cover_upload_jobs?id=eq.${id}`,{method:"PATCH",body:JSON.stringify({status:"pending",updated_at:new Date().toISOString()})});
+    }
+    return;
+  }
   const good=acceptable(head.info,head.size,COVER_MAX,200,6000,9000);
-  if(!good) { await deleteAllVersions(s3,bucket,key); console.warn(JSON.stringify({evt:"cover_rejected",key})); return; }
+  if(!good || good.mime!==mimeType || head.size!==Number(expectedSize)) {
+    await deleteAllVersions(s3,bucket,key);
+    await db(env,`cover_upload_jobs?id=eq.${id}`,{method:"PATCH",body:JSON.stringify({status:"failed",last_error:"Uploaded cover did not match its authorised type, size, or image limits",updated_at:new Date().toISOString()})});
+    console.warn(JSON.stringify({evt:"cover_rejected",key})); return;
+  }
   const cur=await db<{cover_url:string|null}[]>(env,`series?id=eq.${seriesId}&select=cover_url`);
-  if(!cur.length) { await deleteAllVersions(s3,bucket,key); return; }
-  if(cur[0].cover_url===key) return;
-  await db(env,`series?id=eq.${seriesId}`,{method:"PATCH",body:JSON.stringify({cover_url:key})});
-  // The series cleanup trigger records the previous cover; the version-aware cleanup worker drains it.
+  if(!cur.length) {
+    await deleteAllVersions(s3,bucket,key);
+    await db(env,`cover_upload_jobs?id=eq.${id}`,{method:"PATCH",body:JSON.stringify({status:"failed",last_error:"Series no longer exists"})});
+    return;
+  }
+  if(cur[0].cover_url!==key) await db(env,`series?id=eq.${seriesId}`,{method:"PATCH",body:JSON.stringify({cover_url:key})});
+  // The series cleanup trigger durably queues the previous cover for version-aware deletion.
+  await db(env,`cover_upload_jobs?id=eq.${id}`,{method:"PATCH",body:JSON.stringify({status:"complete",completed_at:new Date().toISOString(),updated_at:new Date().toISOString(),last_error:null})});
 }
 async function processKey(env:Env,s3:B2S3,key:string) {
   const kind=classifyKey(key);
@@ -157,17 +174,20 @@ async function processPendingAssets(env:Env,s3:B2S3) {
     catch(e) { console.error(JSON.stringify({evt:"asset_poll_failed",key:row.storage_key,error:String(e)})); if(e instanceof Retryable) throw e; }
   }
 }
-async function processRecentCovers(env:Env,s3:B2S3) {
-  const cutoff=Date.now()-48*3600_000;
-  for(const bucket of [env.B2_PUBLIC_BUCKET,env.B2_PRIVATE_BUCKET]) {
-    let token:string|undefined,pages=0;
-    do {
-      const page=await s3.listObjects(bucket,"",token,500);
-      for(const o of page.objects) if(Date.parse(o.lastModified)>=cutoff && classifyKey(o.key)==="cover") {
-        try { await processKey(env,s3,o.key); } catch(e) { console.error(JSON.stringify({evt:"cover_poll_failed",key:o.key,error:String(e)})); if(e instanceof Retryable) throw e; }
-      }
-      token=page.truncated?page.nextToken:undefined;
-    } while(token && ++pages<10);
+async function processPendingCovers(env:Env,s3:B2S3) {
+  const jobs=await db<{id:string;series_id:string;object_key:string;mime_type:string;expected_size:number;created_at:string}[]>(
+    env,"cover_upload_jobs?status=in.(pending,processing)&select=id,series_id,object_key,mime_type,expected_size,created_at&order=created_at.asc&limit=100");
+  for(const job of jobs) {
+    try {
+      const claimed=await db<unknown[]>(env,`cover_upload_jobs?id=eq.${job.id}&status=in.(pending,processing)`,{
+        method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({status:"processing",updated_at:new Date().toISOString()})
+      });
+      if(claimed.length) await processCover(env,s3,job);
+    } catch(e) {
+      console.error(JSON.stringify({evt:"cover_poll_failed",key:job.object_key,error:String(e)}));
+      await db(env,`cover_upload_jobs?id=eq.${job.id}`,{method:"PATCH",body:JSON.stringify({status:"pending",attempts:1,last_error:String(e).slice(0,300),updated_at:new Date().toISOString()})}).catch(()=>{});
+      if(e instanceof Retryable) throw e;
+    }
   }
 }
 async function deletePrefix(s3:B2S3,bucket:string,prefix:string) {
@@ -205,7 +225,7 @@ export default {
     if(event.cron==="0 3 * * *") { await runOrphanScan(env,s3); return; }
     const results=await Promise.allSettled([
       db(env,"rpc/run_scheduled_jobs",{method:"POST",body:"{}"}),
-      processPendingAssets(env,s3), processRecentCovers(env,s3),
+      processPendingAssets(env,s3), processPendingCovers(env,s3),
       runCleanup(env,s3), runAccountPurge(env,s3),
     ]);
     const failed=results.find(r=>r.status==="rejected") as PromiseRejectedResult|undefined;
