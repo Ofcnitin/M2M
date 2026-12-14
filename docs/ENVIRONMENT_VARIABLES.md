@@ -19,8 +19,8 @@ Values are configured separately for local, staging and production. Never commit
 | `ANALYTICS_SALT` | production | Daily-rotating analytics hash salt |
 | `B2_REGION` | yes | Account bucket region, e.g. `eu-central-003` after dashboard verification |
 | `B2_ENDPOINT` | yes | Exact regional endpoint: `https://s3.<region>.backblazeb2.com` |
-| `B2_APPLICATION_KEY_ID` | yes | Dedicated, bucket-scoped B2 application key ID |
-| `B2_APPLICATION_KEY` | yes | Dedicated B2 application key secret |
+| `B2_APPLICATION_KEY_ID` | yes | Dedicated Multi-Bucket B2 application key ID, restricted to both M2M bucket IDs |
+| `B2_APPLICATION_KEY` | yes | Dedicated B2 application key secret; needs `listFiles`, `readFiles`, `writeFiles`, `deleteFiles` |
 | `B2_PUBLIC_BUCKET` | yes | Public-read bucket for ordinary media |
 | `B2_PRIVATE_BUCKET` | yes | Private bucket for restricted media; must differ from public |
 | `B2_PUBLIC_BASE_URL` | yes | HTTPS delivery hostname for public bucket only; must match `NEXT_PUBLIC_CDN_URL` exactly |

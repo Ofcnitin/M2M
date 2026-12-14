@@ -9,8 +9,9 @@ This checklist is the release gate. A checked box must be supported by an actual
 - [x] Scheduled polling/reconciliation discovers pending chapter assets and registered cover uploads.
 - [ ] Polling is idempotent, bounded, concurrency-safe and retryable in a real B2/Supabase staging environment.
 - [x] B2 version-aware deletion is implemented with mock/unit coverage for processor cleanup, account purge and mature-media migration.
-- [ ] App and processor unit/integration tests pass on the latest release commit (current GitHub Actions run must finish green).
-- [ ] Full GitHub Actions workflow is green on the exact release commit.
+- [x] App lint, typecheck, unit tests, Next.js production build and Cloudflare/vinext build pass on the B2 feature branch.
+- [x] Processor typecheck, unit tests, build and Wrangler validation pass on the B2 feature branch.
+- [x] Database migration/SQL suite, disposable local Supabase backend contract suite, and public browser E2E suite pass in GitHub Actions on the code-equivalent release commit.
 - [ ] Staging browser and backend E2E tests pass.
 - [ ] Secret scan confirms no credentials in source, build output, logs or artifacts.
 

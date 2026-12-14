@@ -17,7 +17,7 @@ Set these as Worker variables/secrets for each environment:
 | `SUPABASE_URL` | variable | Supabase project URL |
 | `SUPABASE_SERVICE_KEY` | secret | Supabase service-role key |
 
-Use a dedicated B2 application key scoped to both media buckets. It needs object read, object write/delete, and bucket listing/version-listing capabilities. Keep the key server-side; never put it in a `NEXT_PUBLIC_` variable. Do not reuse a broad account master key.
+Use a dedicated **Multi-Bucket Application Key** restricted to the public and private media bucket IDs; do not use the master key. Grant only `listFiles`, `readFiles`, `writeFiles`, and `deleteFiles`. In particular, `deleteFiles` is required for deleting a specific object version, while `writeFiles` is required for ordinary name-based deletes. Keep the key server-side; never put it in a `NEXT_PUBLIC_` variable. Do not grant key-management or bucket-administration capabilities.
 
 ## Local setup
 

@@ -36,7 +36,13 @@ B2_REGION=eu-central-003
 B2_ENDPOINT=https://s3.eu-central-003.backblazeb2.com
 ```
 
-Create a dedicated B2 application key scoped only to the two M2M buckets. It needs list/read/write/delete and object-version listing/deletion capabilities for the processor and migration operations. Store the key ID and secret only as server-side secrets.
+Create a **Multi-Bucket Application Key** restricted to the two M2M bucket IDs (not the account master key). Grant only these capabilities:
+- `listFiles` — list objects and object versions.
+- `readFiles` — HEAD/GET and source reads for copy.
+- `writeFiles` — upload/copy and ordinary name-based deletes.
+- `deleteFiles` — permanent deletion of individual object versions and delete markers.
+
+The processor and mature-media migration depend on version listing and permanent version deletion. Keep the key ID and secret in server-side secrets only. Do not grant key-management or bucket-administration permissions.
 
 Configure browser CORS on both buckets for the exact app origin and the signed `PUT` request headers. CORS is not a substitute for bucket privacy. The private bucket must not have a public domain.
 
