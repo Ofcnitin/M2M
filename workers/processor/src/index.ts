@@ -1,7 +1,7 @@
 // B2-backed media processor. All storage access uses the S3-compatible B2 API.
 import { inspect } from "./image";
 import { classifyKey, isRetryableStatus, retryDelaySeconds } from "./policy";
-import { B2S3, type ListedObject } from "./s3";
+import { B2S3 } from "./s3";
 
 export interface Env {
   B2_ENDPOINT: string; B2_REGION: string; B2_APPLICATION_KEY_ID: string; B2_APPLICATION_KEY: string;
@@ -135,7 +135,7 @@ async function runCleanup(env:Env,s3:B2S3) {
       if(!referenced) {
         const seriesId=job.object_key.replace(/^restricted\//,"").split("/")[0];
         let rating:string|null=null;
-        if(UUID.test(seriesId)) { try { rating=await ratingForSeries(env,seriesId); } catch { /* series may already be gone */ } }
+        if(UUID.test(seriesId)) rating=await ratingForSeries(env,seriesId);
         const bucket=await resolveBucket(env,job.object_key,rating ?? (privateKey(job.object_key)?"mature":"everyone"));
         await deleteAllVersions(s3,bucket,job.object_key);
       }
