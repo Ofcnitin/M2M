@@ -2,7 +2,6 @@ name = "m2m-processor"
 main = "src/index.ts"
 compatibility_date = "2024-09-01"
 
-# BLOCKED: processor source still uses native R2Bucket APIs.
-# Do not deploy this Worker for the B2 migration branch. The B2 processor will use
-# AWS SDK S3 operations and scheduled polling; no R2 bindings or queue consumer.
-# Keep this configuration unchanged until that implementation and its tests land.
+[triggers]
+# Poll uploads frequently; keep the slower orphan scan on its own daily schedule.
+crons = ["*/5 * * * *", "0 3 * * *"]
