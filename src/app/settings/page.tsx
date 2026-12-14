@@ -68,9 +68,10 @@ const SECTIONS = [["profile", "Account & profile"], ["appearance", "Appearance"]
 export default async function Settings({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
   const { saved, error } = await searchParams;
   const { sb, user } = await requireUser();
-  const { data: profile } = await sb.from("profiles").select("username,display_name,created_at,show_mature_content,excluded_warnings").eq("id", user.id).maybeSingle();
-  const { data: mine } = await sb.rpc("my_profile_settings");   // biography is owner-read only (0040)
-  const p = { ...(profile as object), biography: (mine as { biography?: string | null } | null)?.biography ?? null } as unknown as { username?: string; display_name?: string; biography?: string | null; created_at?: string; show_mature_content?: boolean | null; excluded_warnings?: string[] | null } | null;
+  const { data: profile } = await sb.from("profiles").select("username,display_name,created_at,excluded_warnings").eq("id", user.id).maybeSingle();
+  const { data: mine } = await sb.rpc("my_profile_settings");   // owner-only fields, including show_mature_content (0046)
+  const ownerSettings = mine as { biography?: string | null; show_mature_content?: boolean | null } | null;
+  const p = { ...(profile as object), biography: ownerSettings?.biography ?? null, show_mature_content: ownerSettings?.show_mature_content ?? false } as unknown as { username?: string; display_name?: string; biography?: string | null; created_at?: string; show_mature_content?: boolean | null; excluded_warnings?: string[] | null } | null;
   const { data: prefRows } = await sb.from("notification_preferences").select("type,enabled");
   const off = new Set((prefRows ?? []).filter((r) => !r.enabled).map((r) => r.type));
   const excluded = new Set<string>(p?.excluded_warnings ?? []);
