@@ -1,80 +1,75 @@
-# Processor Worker Deployment
+# Processor Worker Deployment — Backblaze B2
 
-`workers/processor` is a **separate deployment** from the website Worker. It validates
-uploaded images, records processing state, publishes scheduled chapters, drains R2
-cleanup jobs and runs the dry-run orphan scan.
+The processor is a separate Cloudflare Worker. It uses the B2 S3-compatible API and scheduled polling; it has no R2 bindings and no queue consumer.
 
-## One-time account setup (release owner)
+## Required environment
 
-```bash
-cd workers/processor
-npx wrangler login
-npx wrangler queues create m2m-uploads
-npx wrangler queues create m2m-uploads-dlq
-npx wrangler r2 bucket create m2m-media
-npx wrangler r2 bucket create m2m-media-private
-npx wrangler r2 bucket notification create m2m-media         --event-type object-create --queue m2m-uploads
-npx wrangler r2 bucket notification create m2m-media-private --event-type object-create --queue m2m-uploads
-npx wrangler secret put SUPABASE_SERVICE_KEY
-```
+Set these as Worker variables/secrets for each environment:
 
-Edit `wrangler.toml`: the real bucket names for `MEDIA` and `MEDIA_PRIVATE`. `SUPABASE_URL` is
-intentionally not committed; pass it per environment with `wrangler deploy --var SUPABASE_URL:https://<ref>.supabase.co`
-(or the dashboard). Without it the Worker refuses to run. The private binding is **required** — the Worker throws rather than
-process restricted media through the public bucket.
+| Name | Type | Purpose |
+|---|---|---|
+| `B2_ENDPOINT` | variable | Regional HTTPS endpoint, e.g. `https://s3.eu-central-003.backblazeb2.com` |
+| `B2_REGION` | variable | B2 region, e.g. `eu-central-003` |
+| `B2_PUBLIC_BUCKET` | variable | Ordinary media bucket |
+| `B2_PRIVATE_BUCKET` | variable | Restricted media bucket; must be different |
+| `B2_APPLICATION_KEY_ID` | secret | Dedicated B2 application key ID |
+| `B2_APPLICATION_KEY` | secret | Dedicated B2 application key secret |
+| `SUPABASE_URL` | variable | Supabase project URL |
+| `SUPABASE_SERVICE_KEY` | secret | Supabase service-role key |
 
-Then `npx wrangler deploy`.
+Use a dedicated B2 application key scoped to both media buckets. It needs object read, object write/delete, and bucket listing/version-listing capabilities. Keep the key server-side; never put it in a `NEXT_PUBLIC_` variable. Do not reuse a broad account master key.
 
-Staging: duplicate the block with `name = "m2m-processor-staging"`, staging queues,
-staging buckets and staging Supabase URL/secret. Never point staging at the production
-private bucket.
-
-## Environment contract
-
-| Kind | Name | Notes |
-|------|------|-------|
-| R2 | `MEDIA` | public bucket |
-| R2 | `MEDIA_PRIVATE` | private bucket, mandatory, no public domain |
-| var | `SUPABASE_URL` | project URL |
-| secret | `SUPABASE_SERVICE_KEY` | service role |
-| consumer | `m2m-uploads` | `max_retries = 6`, DLQ `m2m-uploads-dlq` |
-| cron | `*/5 * * * *` | `run_scheduled_jobs` + cleanup drain |
-| cron | `0 3 * * *` | dry-run orphan scan |
-
-## Behaviour
-
-- Key shapes: `<series>/<chapter>/<uuid>.(jpg|png|webp)` and
-  `<series>/cover/<uuid>.(jpg|png|webp)`, optionally prefixed `restricted/`.
-- Bucket selection comes from the owning series' `content_rating`; `restricted/` keys
-  resolve to `MEDIA_PRIVATE`; unknown rating + ordinary key is skipped (fail closed).
-- Validation: signature/type match, dimensions, size, MIME equality with the authorised
-  upload. Failures mark the asset `failed` and move the chapter to `failed` rather than
-  leaving it stuck.
-- Duplicate deliveries are idempotent (already `ready`/`failed` rows are skipped).
-- Retryable errors (5xx/429/408/network) back off and eventually reach the DLQ;
-  permanent errors are acknowledged.
-- Covers are only pointed at after validation; the previous cover is deleted from the
-  bucket resolved by the same rating.
-
-## Local development and verification
+## Local setup
 
 ```bash
 cd workers/processor
 npm ci
+cp .dev.vars.example .dev.vars
+# Fill in real non-production values in .dev.vars
 npm run typecheck
-npm test                    # 6 tests, mocked R2 + Supabase
-npm run build               # wrangler deploy --dry-run
-npm run dev                 # local Worker (see .dev.vars below)
+npm test
+npm run build
+npm run dev
 ```
 
-`.dev.vars` (git-ignored):
-```
-SUPABASE_URL="https://<project>.supabase.co"
-SUPABASE_SERVICE_KEY="<service-role-key>"
-```
+Never commit `.dev.vars`.
 
-## Rollback
+## Scheduling
 
-`npx wrangler rollback` (or redeploy the previous commit). Queue messages that were
-already acknowledged are not replayed; anything in the DLQ can be inspected and re-sent
-after a fix.
+Wrangler schedules:
+- `*/5 * * * *`: scheduled chapter publishing, pending chapter validation, cover job processing, cleanup, and due account deletion.
+- `0 3 * * *`: dry-run orphan scan of both B2 buckets.
+
+No B2 Event Notifications or Cloudflare Queues are required. Polling is the source of truth:
+- Chapter uploads are discovered from pending `chapter_assets` rows.
+- Cover uploads are registered through `register_cover_upload` before the signed upload URL is returned. The Worker leases jobs through `claim_cover_upload_jobs`, so overlapping cron invocations do not claim the same job.
+- The database series cleanup trigger queues replaced covers and removed assets.
+
+## Privacy and deletion guarantees
+
+- The owning series' database `content_rating` determines bucket selection. An unresolved rating fails closed.
+- Mature/restricted content is read only from `B2_PRIVATE_BUCKET`; there is no public-bucket fallback.
+- Covers are validated for signature, MIME, dimensions and the exact authorised byte size before `series.cover_url` is changed.
+- Cleanup enumerates B2 object versions and delete markers and deletes each version. Key-only deletion is not treated as permanent erasure.
+- Orphan scanning records candidates only; it never deletes them automatically.
+- Account purge removes all versions in the account's public avatar/banner and private support prefixes before requesting Auth deletion.
+
+## Migration / staging requirements
+
+The code and CI checks do not provision buckets, set bucket access, create B2 keys, apply hosted migrations, or deploy the Worker. Before staging:
+1. Apply migration `0047_b2_cover_upload_jobs.sql` to the staging Supabase database.
+2. Configure staging B2 buckets and a least-privilege key.
+3. Confirm ordinary-media bucket delivery is public-read (only if intended); keep restricted bucket private.
+4. Set the environment above in the Worker dashboard or Wrangler secrets/vars.
+5. Deploy to staging and test signed uploads, chapter validation, cover replacement, mature/private isolation, cleanup of multiple object versions, and account deletion.
+6. Keep mature-content access disabled unless the separate SEC-007 launch gate has been approved.
+
+Do not point staging at production Supabase or production buckets. Do not deploy production until staging verification and explicit release approval.
+
+## Commands
+
+```bash
+npx wrangler deploy
+npx wrangler deployments list
+npx wrangler tail
+```
