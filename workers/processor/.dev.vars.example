@@ -1,3 +1,10 @@
 # Copy to .dev.vars (git-ignored) for local Worker development. Never commit real values.
 SUPABASE_URL="https://<project>.supabase.co"
 SUPABASE_SERVICE_KEY="<service-role-key>"
+
+B2_ENDPOINT="https://s3.eu-central-003.backblazeb2.com"
+B2_REGION="eu-central-003"
+B2_APPLICATION_KEY_ID="<backblaze-application-key-id>"
+B2_APPLICATION_KEY="<backblaze-application-key>"
+B2_PUBLIC_BUCKET="m2m-media"
+B2_PRIVATE_BUCKET="m2m-media-private"
