@@ -13,8 +13,9 @@ fixed: `scripts/migrate-mature-media.mjs`.
 ## Preconditions
 
 - Migrations applied; you know which series/assets are rated `mature`.
-- `R2_PRIVATE_BUCKET` configured (or the `restricted/` prefix confirmed NOT reachable via the public CDN domain).
-- Server-only R2 credentials available to the script's environment; never commit them.
+- `B2_PRIVATE_BUCKET` configured (or the `restricted/` prefix confirmed NOT reachable via the public CDN domain).
+- `B2_ENDPOINT`, `B2_REGION`, `B2_APPLICATION_KEY_ID`, and `B2_APPLICATION_KEY` configured on the execution host.
+- Server-only B2 credentials available to the script's environment; never commit them.
 - A recent database backup / export of `chapter_assets.storage_key` and `series.cover_url` values.
 
 ## 1. Dry run (default, no writes)
@@ -34,8 +35,10 @@ node scripts/migrate-mature-media.mjs --execute
 ```
 
 The script copies each object to its restricted destination and updates the
-stored key/reference where required. Run it once; re-runs should be idempotent
-(already-migrated objects reported as skipped — verify this in the report).
+stored key/reference where required. After verification and DB update, it deletes
+all versions and delete markers of the public source key (not just a delete marker).
+Run it once; re-runs should be idempotent (already-migrated objects reported as
+skipped — verify this in the report).
 
 ## 3. Verify
 

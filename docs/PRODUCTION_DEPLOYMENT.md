@@ -1,128 +1,99 @@
-# Production Deployment
+# Production Deployment Runbook
 
-Two separate Cloudflare deployments plus Supabase. Nothing here has been executed
-against a real account from this environment — these are the exact steps and the
-repository already contains every required configuration file.
+M2M deploys as two Cloudflare Workers, with Supabase for authentication/database and Backblaze B2 for media. This runbook describes the current branch architecture; it is not proof that production services have been provisioned.
 
-```
-Browser ──> m2m-web (Worker, vinext) ──> Supabase (Postgres/Auth/RLS)
-                    │                        ▲
-                    ├── R2 public bucket ────┘ (CDN domain)
-                    ├── R2 private bucket  (no public domain)
-                    └── signed URLs
-Upload ──> public/private bucket ──> object-create ──> m2m-processor (queue + cron)
-```
+## Release gates
+
+- The current feature-branch GitHub Actions run must be green.
+- A separate staging Supabase project, B2 buckets and Cloudflare Worker environment must exist. Test against staging before production.
+- Confirm the actual Supabase project ref, region, backups and migration history in the dashboard. Repository records conflict on the earlier region; do not select a project based on an old note.
+- B2 account access must be verified. The recorded B2 region is `eu-central-003`; confirm it in the dashboard before using it.
+- Keep mature content disabled. Legal review and the SEC-007 release gate are separate from the initial public launch.
 
 ## 1. Supabase
 
-1. Use the existing production project (region **ap-south-1 / Mumbai**).
-2. Apply migrations `0001`–`0044` with the staging procedure in
-   `DATABASE_MIGRATION_GUIDE.md` (`supabase link` + `supabase db push`). Never `db reset`.
-3. Auth settings:
-   - Site URL: `https://<your-domain>`
-   - Additional redirect URLs: `https://<your-domain>/auth/callback` (and the staging
-     host), matching what the app passes in `emailRedirectTo`.
-   - Email confirmations: **enabled** in production.
-4. Bootstrap the first administrator (out of band, as the project owner), then enrol TOTP on the admin host (`docs/ADMIN_PORTAL.md`):
-   ```bash
-   SUPABASE_SERVICE_KEY=… NEXT_PUBLIC_SUPABASE_URL=… node scripts/provision-admin.mjs --email staff@yourdomain --role super_admin --label "Your name"
-   ```
-5. Leave mature content OFF. It is off by default; enabling is a separate, audited
-   decision (section 6).
-6. Verify RLS by running the suites against staging (see the migration guide).
+1. Confirm the target project and whether it is staging or production.
+2. Take/verify a restorable backup before a production schema change.
+3. Run `supabase migration list` and reconcile the remote history with every migration in `supabase/migrations/` (currently through `0047_b2_cover_upload_jobs.sql`).
+4. Apply migrations to staging first using the Supabase CLI procedure in `DATABASE_MIGRATION_GUIDE.md`. This migration is forward-only; never use `db reset` on a hosted project.
+5. Run the database SQL suites and authenticated contract tests against staging.
+6. Verify migration 0047 cover registration/claim flow, owner checks and private-key routing.
+7. Confirm auth redirect URLs, email confirmation and admin MFA on the target project.
 
-## 2. R2 buckets
+Production `supabase db push` is a separate release action. Review the exact pending migration list and obtain explicit release approval before applying it.
 
-```bash
-npx wrangler r2 bucket create m2m-media
-npx wrangler r2 bucket create m2m-media-private
-npx wrangler r2 bucket create m2m-web-response-store-cache-bodies   # vinext cache
+## 2. Backblaze B2 buckets
+
+The expected layout is:
+- **Public-read bucket:** ordinary/everyone and teen assets only.
+- **Private bucket:** mature/restricted media and support attachments; no public hostname, CDN or public bucket policy.
+
+The B2 screenshots previously recorded `m2m-media` and `m2m-media-private` as private. Therefore ordinary public CDN delivery is not ready until the public bucket is deliberately changed to public-read or a separate public-read bucket is created. Do not make that access-policy change implicitly. Verify names and permissions in the B2 dashboard before configuring the app.
+
+Use the exact regional endpoint:
+```text
+B2_REGION=eu-central-003
+B2_ENDPOINT=https://s3.eu-central-003.backblazeb2.com
 ```
 
-- Bind a **public custom domain / CDN route to `m2m-media` only** and set
-  `NEXT_PUBLIC_CDN_URL` to it.
-- `m2m-media-private` must have **no** public domain, route or CDN in front of it.
-- CORS on `m2m-media`: allow `PUT` from the application origin (signed browser uploads).
-  The private bucket needs the same CORS rule for direct signed uploads.
-- Object-create notifications for **both** buckets:
-  ```bash
-  npx wrangler r2 bucket notification create m2m-media         --event-type object-create --queue m2m-uploads
-  npx wrangler r2 bucket notification create m2m-media-private --event-type object-create --queue m2m-uploads
-  ```
+Create a dedicated B2 application key scoped only to the two M2M buckets. It needs list/read/write/delete and object-version listing/deletion capabilities for the processor and migration operations. Store the key ID and secret only as server-side secrets.
+
+Configure browser CORS on both buckets for the exact app origin and the signed `PUT` request headers. CORS is not a substitute for bucket privacy. The private bucket must not have a public domain.
 
 ## 3. Application Worker (`m2m-web`)
 
-Configuration lives in `cloudflare.config.ts` (Worker name `m2m-web`, entrypoint
-`vinext/server/fetch-handler`, response-store cache) and `vite.config.ts`. There is
-deliberately no `wrangler.jsonc` for the app — vinext projects use `cloudflare.config.ts`.
+The app is built with vinext using `cloudflare.config.ts` and `vite.config.ts`; do not deploy it with a guessed Wrangler config.
 
-```bash
-npm ci
-npm run lint && npm run typecheck && npm test
-npm run build            # Next.js build (local/preview)
-npm run build:vinext     # Workers bundle -> dist/
-npx cf auth login        # release owner only
-npx @vinext/cloudflare deploy --dry-run
-npm run deploy:vinext
-```
-
-Set the runtime environment variables and secrets (section 5) in the Worker before or
-immediately after the first deploy; `NEXT_PUBLIC_*` values are inlined **at build time**,
-so they must be present when `build:vinext` runs.
-
-Staging and production are separate Worker names. Keep a second config (for example
-`cloudflare.staging.ts` with `worker.name = "m2m-web-staging"`, its own R2 buckets and
-Supabase project) and build/deploy it with the staging environment values. Never share
-the production private bucket with staging.
-
-Custom domain: attach the Worker to your apex/`www` (Cloudflare dashboard → Workers →
-m2m-web → Settings → Domains & Routes). No placeholder URL is stored in the repo.
-
-## 4. Processor Worker
-
-See `WORKER_DEPLOYMENT.md`.
-
-## 5. Secrets
-
-| Where | Names |
-|-------|-------|
-| Worker build (public, inlined) | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_CDN_URL`, `NEXT_PUBLIC_IMAGE_TRANSFORMS` |
-| Worker runtime secrets | `SUPABASE_SERVICE_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PRIVATE_BUCKET`, `ANALYTICS_SALT` |
-| Processor Worker | `SUPABASE_SERVICE_KEY` (secret), `SUPABASE_URL` (var), `MEDIA`, `MEDIA_PRIVATE` bindings, queues, crons |
-
-Use `wrangler secret put NAME` (or the dashboard). Full inventory:
-`ENVIRONMENT_VARIABLES.md`.
-
-## 6. Enabling mature content (only after prerequisites)
-
-1. Legal review completes and the private-media checks below pass.
-2. Confirm on the live site: `m2m-media-private` has no public route; a mature cover
-   returns 403 to an ineligible account and a ≤300 s signed URL to an eligible one;
-   `assert_series_media_private(<mature series id>)` returns no rows.
-3. An admin enables it, with a reason:
-   ```sql
-   select set_mature_content_enabled(true, 'legal review + media privacy verified <date>');
+1. Configure build-time public values: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_CDN_URL`, and any optional public image-transform setting.
+2. Configure server-only runtime secrets/vars: `SUPABASE_SERVICE_KEY`, `ANALYTICS_SALT`, all B2 variables listed in `ENVIRONMENT_VARIABLES.md`, and `ADMIN_HOST` when the admin portal is enabled.
+3. Set `B2_PUBLIC_BASE_URL` and `NEXT_PUBLIC_CDN_URL` to the **same HTTPS hostname**. The storage config and `npm run check:env` reject a mismatch.
+4. Confirm the vinext response-cache bucket `m2m-web-response-store-cache-bodies` is created/bound by the current `cloudflare.config.ts` setup and is isolated from media buckets.
+5. Build with staging public env values already loaded:
+   ```bash
+   npm ci
+   npm run lint
+   npm run typecheck
+   npm test
+   npm run build:vinext
+   npx vinext-cloudflare deploy --dry-run
    ```
-   The change is written to `admin_audit_log`. Disabling is the same call with `false`.
+6. Deploy to the intended staging Worker/account first. The production Worker is `m2m-web`; use a separate staging config/Worker and staging resources for rehearsal. Never let staging point at production Supabase or B2 buckets.
+7. Verify the health endpoint returns `ready` and test public and private media routes.
 
-## 7. Post-deploy smoke test
+## 4. Processor Worker (`m2m-processor`)
 
-```bash
-curl -sS https://<domain>/api/health | jq          # status ready, booleans only
-curl -sSI https://<domain>/ | grep -i content-security-policy
-```
-Then in a browser: home, discover, series, reader, sign-up with DOB, sign-in/out,
-studio onboarding, a chapter upload through the processor, and admin moderation.
-`PRELAUNCH_CHECKLIST.md` is the full list.
+The processor uses the S3-compatible B2 API and scheduled reconciliation; it does not use R2 bindings or Cloudflare Queues.
 
-## 8. Rollback
+1. Configure Worker vars/secrets: `B2_ENDPOINT`, `B2_REGION`, `B2_PUBLIC_BUCKET`, `B2_PRIVATE_BUCKET`, `SUPABASE_URL`; secrets `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`, `SUPABASE_SERVICE_KEY`.
+2. Use the scoped B2 key, not an app/browser key.
+3. Validate the project-local Wrangler config and dry-run:
+   ```bash
+   cd workers/processor
+   npm ci
+   npm run typecheck
+   npm test
+   npm run build
+   npx wrangler deploy --dry-run
+   ```
+4. Deploy to the intended staging Worker and verify both cron triggers:
+   - `*/5 * * * *`: scheduled publishing, pending chapter/cover processing, cleanup, account purge.
+   - `0 3 * * *`: bounded orphan scan. Orphan candidates are recorded for review, never auto-deleted.
+5. Test a real small chapter upload and cover upload in staging. Verify metadata, status transitions, bucket selection, invalid-object rejection and deletion across versions.
 
-- Worker: deploy the previous version from the Cloudflare dashboard (Versions → Rollback)
-  or re-deploy a tagged commit.
-- Database: migrations are forward-only; restore from the PITR backup if a migration must
-  be undone (see `BACKUP_RECOVERY_RUNBOOK.md`).
+## 5. Existing mature-media migration
 
+If the database contains mature assets whose keys are not under `restricted/`, run `scripts/migrate-mature-media.mjs` against a backup-backed staging copy first. The script now uses B2 credentials and permanently deletes every public source version only after copy verification and DB key update. Dry-run first; preserve its generated report; do not execute against production until separately approved.
 
-## Supabase Auth throttles (hosted project)
-Set Authentication -> Rate Limits in the dashboard (sign-ups/sign-ins per IP, emails per hour) and require email
-confirmation. Database triggers (0025/0028) enforce DOB rules and (0029) comment/report limits regardless of these.
+## 6. Go-live smoke test
+
+- `GET /api/health` returns `200` and `status: ready` (boolean checks only).
+- Home, discover, series, reader, registration, email confirmation, sign-in/out, creator onboarding and admin MFA work.
+- Ordinary media loads from the public hostname.
+- The private bucket has no public route; restricted assets are accessible only through authenticated routes and short-lived signed URLs.
+- Chapter and cover uploads pass through the processor; scheduled publishing and cleanup run.
+- Account deletion removes all object versions for the account before Auth deletion.
+- CSP/security headers, backups and restore procedure, logs and error monitoring are verified.
+
+## 7. Rollback
+
+Worker rollback restores code/version, not Supabase rows or B2 data. Database changes are forward-only; restore only under the approved backup/PITR procedure. Do not delete B2 buckets or alter object retention during a code rollback.

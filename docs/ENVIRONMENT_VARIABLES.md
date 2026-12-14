@@ -23,7 +23,7 @@ Values are configured separately for local, staging and production. Never commit
 | `B2_APPLICATION_KEY` | yes | Dedicated B2 application key secret |
 | `B2_PUBLIC_BUCKET` | yes | Public-read bucket for ordinary media |
 | `B2_PRIVATE_BUCKET` | yes | Private bucket for restricted media; must differ from public |
-| `B2_PUBLIC_BASE_URL` | yes | HTTPS delivery hostname for public bucket only |
+| `B2_PUBLIC_BASE_URL` | yes | HTTPS delivery hostname for public bucket only; must match `NEXT_PUBLIC_CDN_URL` exactly |
 
 B2 credentials must never use a `NEXT_PUBLIC_` prefix. The private bucket must not have a public hostname or CDN route. Do not enable mature content during initial launch.
 
@@ -58,4 +58,4 @@ It runs scheduled polling; it does not use R2 bindings or Cloudflare Queues. See
 
 ## Validation
 
-Run `npm run check:env` with the target environment loaded. It checks required names, placeholders, endpoint/region consistency, bucket separation and secret-prefix safety without printing secret values.
+Run `npm run check:env` with the target environment loaded. It checks required names, placeholders, endpoint/region consistency, bucket separation, matching public delivery hostnames and secret-prefix safety without printing secret values.

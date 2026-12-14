@@ -1,6 +1,6 @@
 # Backblaze B2 storage migration plan
 
-Status: B2 application adapter and B2 polling processor are implemented on the isolated feature branch. CI verification and staging validation remain release gates. No production configuration, hosted database, bucket access policy, or secrets have been changed.
+Status: B2 application adapter, B2 polling processor, cover job registration, B2 mature-media migration utility and release runbooks are implemented on the isolated feature branch. CI and real staging validation remain release gates. No production configuration, hosted database, bucket access policy, or secrets have been changed.
 
 ## Target release architecture
 
@@ -74,7 +74,7 @@ The target app/processor must have no silent R2 fallback. Remove obsolete R2 var
 2. Implement durable polling/reconciliation for chapter assets and covers.
 3. Implement version-aware deletion, cleanup, and orphan scan.
 4. Add unit, integration, privacy, retry, duplicate-scan, concurrency, and deletion tests.
-5. Update health checks, environment validation, Wrangler configuration, and deployment documentation. (Code/config and the processor runbook have been updated on this branch.)
+5. Update health checks, environment validation, Wrangler configuration, mature-media migration tooling, and B2 deployment documentation.
 6. Run full repository verification and create a draft PR; keep `main` unchanged until review and approval.
 7. Provision staging buckets/Worker/Supabase settings, deploy staging, and verify end-to-end.
 8. Only after staging sign-off, prepare a single ordered production deployment checklist. Production migration/deployment requires explicit approval.

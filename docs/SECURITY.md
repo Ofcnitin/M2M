@@ -20,10 +20,10 @@
 
 - Whether an asset/cover is restricted is derived from the **database**: the series' `content_rating = 'mature'` OR a `restricted/` storage key.
 - Public media: `/api/media/[assetId]` and `/api/cover/[seriesId]` 302 to the public CDN.
-- Restricted media: eligibility is checked on every request; eligible users get a 302 to a ≤5-minute (≤300s, clamped in `src/lib/r2.ts`) signed R2 URL with `Cache-Control: private, no-store`. Ineligible users get 403.
+- Restricted media: eligibility is checked on every request; eligible users get a 302 to a ≤5-minute (≤300s, clamped in `src/lib/r2.ts`) signed B2 URL with `Cache-Control: private, no-store`. Ineligible users get 403.
 - A mature asset whose key lacks the `restricted/` prefix is **rejected** (403) — never signed out of, or redirected to, the public bucket/CDN. Such rows are data bugs for `scripts/migrate-mature-media.mjs` to fix (see `docs/MEDIA_MIGRATION_REPORT.md`).
 - `cdnUrl()` in `src/lib/cdn.ts` throws on restricted keys, so the `NEXT_PUBLIC_IMAGE_TRANSFORMS` (`cdn-cgi/image/...`) path can never produce a public transformed URL for restricted media.
-- Restricted objects must live in a private bucket (`R2_PRIVATE_BUCKET`) or under a `restricted/` prefix that the public CDN domain does not serve. See `docs/MEDIA_MIGRATION.md` for moving pre-existing mature objects.
+- Restricted objects must live in a private bucket (`B2_PRIVATE_BUCKET`) or under a `restricted/` prefix that the public CDN domain does not serve. See `docs/MEDIA_MIGRATION.md` for moving pre-existing mature objects.
 
 ## Other controls
 

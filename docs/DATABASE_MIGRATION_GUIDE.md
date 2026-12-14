@@ -2,7 +2,7 @@
 
 ## Current known state
 
-- This branch contains migrations through `0046`. Confirm the exact files in `supabase/migrations/` and compare them with the hosted migration history before any hosted change.
+- This branch contains migrations through `0047`. Confirm the exact files in `supabase/migrations/` and compare them with the hosted migration history before any hosted change.
 - The hosted project previously recorded for M2M is ref `ahmlyplusekptxuiffxs`, region `eu-west-1` (Ireland). Verify the project ref and region in the Supabase dashboard before deployment. Older documentation that says Mumbai is stale.
 - The hosted project was previously observed as empty, with no applied migrations and no public tables. Re-check before acting; do not assume this remains true.
 - `supabase/config.toml` is committed for local development. Do not run `supabase init` in CI.
