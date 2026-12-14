@@ -119,7 +119,7 @@ async function runCleanup(env:Env,s3:B2S3) {
         const seriesId=job.object_key.replace(/^restricted\\//,"").split("/")[0];
         let rating:string|null=null;
         if(UUID.test(seriesId)) { try { rating=await ratingForSeries(env,seriesId); } catch { /* series may already be gone */ } }
-        const bucket=await resolveBucket(env,job.object_key,rating ?? (privateKey(job.object_key)?"mature":null));
+        const bucket=await resolveBucket(env,job.object_key,rating ?? (privateKey(job.object_key)?"mature":"everyone"));
         await deleteAllVersions(s3,bucket,job.object_key);
       }
       await db(env,"rpc/cleanup_finish",{method:"POST",body:JSON.stringify({p_id:job.id})});
