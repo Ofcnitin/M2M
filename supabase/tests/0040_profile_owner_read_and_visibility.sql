@@ -19,7 +19,7 @@ insert into auth.users (id,email,raw_user_meta_data) values
 
 -- owner fills in profile content and makes the profile private (as the app does: table-level UPDATE)
 select pg_temp.as_user('00000000-0000-0000-0000-000000004001');
-update profiles set biography = 'secret bio', headline = 'secret headline', location = 'secret place', profile_visibility = 'private', show_reading_activity = true, show_following = false;
+update profiles set biography = 'secret bio', headline = 'secret headline', location = 'secret place', profile_visibility = 'private', show_reading_activity = true, show_following = false, show_mature_content = true;
 select pg_temp.as_user('00000000-0000-0000-0000-000000004003');
 update profiles set biography = 'open bio', headline = 'open headline', profile_visibility = 'public';
 
@@ -27,9 +27,11 @@ update profiles set biography = 'open bio', headline = 'open headline', profile_
 select pg_temp.as_user('00000000-0000-0000-0000-000000004001');
 select pg_temp.ok((my_profile_settings()->>'biography') = 'secret bio' and (my_profile_settings()->>'headline') = 'secret headline' and (my_profile_settings()->>'location') = 'secret place', 'owner reads own profile content');
 select pg_temp.ok((my_profile_settings()->>'profile_visibility') = 'private' and (my_profile_settings()->>'show_reading_activity')::boolean and not (my_profile_settings()->>'show_following')::boolean, 'owner reads own privacy settings');
-select pg_temp.ok((select array_agg(k order by k) from jsonb_object_keys(my_profile_settings()) k) = array['avatar_url','banner_url','biography','display_name','headline','location','profile_visibility','show_favourites','show_following','show_reading_activity','show_reading_lists','username'], 'exactly the expected keys, nothing else (no date of birth, verification or policy columns)');
+select pg_temp.ok((my_profile_settings()->>'show_mature_content')::boolean, 'owner reads own mature-content discovery preference through the RPC');
+select pg_temp.ok((select array_agg(k order by k) from jsonb_object_keys(my_profile_settings()) k) = array['avatar_url','banner_url','biography','display_name','headline','location','profile_visibility','show_favourites','show_following','show_mature_content','show_reading_activity','show_reading_lists','username'], 'exactly the expected keys, nothing else (no date of birth, verification or policy columns)');
 -- the page's old direct read is what failed: still unreadable, which is why the function exists
 select pg_temp.ok(pg_temp.raises($q$select show_reading_activity from profiles where id = '00000000-0000-0000-0000-000000004001'$q$), 'privacy flags are not directly readable');
+select pg_temp.ok(pg_temp.raises($q$select show_mature_content from profiles where id = '00000000-0000-0000-0000-000000004001'$q$), 'mature-content preference is not directly readable');
 
 -- (2) nobody can read profile content straight from the table, including the owner and including identical-looking public profiles
 select pg_temp.ok(pg_temp.raises($q$select biography from profiles$q$), 'owner: no direct biography');
@@ -56,6 +58,7 @@ reset role; set local role anon; select set_config('request.jwt.claims', '{"role
 select pg_temp.ok(pg_temp.raises($q$select my_profile_settings()$q$), 'anon cannot call my_profile_settings');
 select pg_temp.ok(pg_temp.raises($q$select biography from profiles$q$), 'anon: no direct biography');
 select pg_temp.ok(pg_temp.raises($q$select headline from profiles$q$), 'anon: no direct headline');
+select pg_temp.ok(pg_temp.raises($q$select show_mature_content from profiles$q$), 'anon: no direct mature-content preference');
 select pg_temp.ok(pg_temp.raises($q$select location from profiles$q$), 'anon: no direct location');
 select pg_temp.ok(pg_temp.raises($q$select banner_url from profiles$q$), 'anon: no direct banner');
 select pg_temp.ok(pg_temp.raises($q$select follower_count from profiles$q$), 'anon: no direct follower count');
