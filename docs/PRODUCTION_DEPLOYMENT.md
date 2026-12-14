@@ -57,8 +57,20 @@ The app is built with vinext using `cloudflare.config.ts` and `vite.config.ts`; 
    npm run build:vinext
    npx vinext-cloudflare deploy --dry-run
    ```
-6. Deploy to the intended staging Worker/account first. The production Worker is `m2m-web`; use a separate staging config/Worker and staging resources for rehearsal. Never let staging point at production Supabase or B2 buckets.
-7. Verify the health endpoint returns `ready` and test public and private media routes.
+6. Build and deploy staging under an isolated Worker/cache name. In PowerShell:
+   ```powershell
+   $env:M2M_WORKER_NAME = "m2m-web-staging"
+   $env:NEXT_PUBLIC_SUPABASE_URL = "<staging Supabase URL>"
+   $env:NEXT_PUBLIC_SUPABASE_ANON_KEY = "<staging publishable/anon key>"
+   $env:NEXT_PUBLIC_CDN_URL = "https://<staging media hostname>"
+   npm run build:vinext
+   npm run deploy:vinext
+   Remove-Item Env:M2M_WORKER_NAME
+   ```
+   In Bash, prefix both build/deploy commands with `M2M_WORKER_NAME=m2m-web-staging`. The default name remains `m2m-web` for production. The staging response-cache bucket defaults to `m2m-web-staging-response-store-cache-bodies`; create/bind that bucket separately. Set `M2M_CACHE_BUCKET` only when you deliberately choose a different isolated bucket.
+   Never let staging point at production Supabase or B2 buckets.
+7. Deploy the processor separately with `npx wrangler deploy --name m2m-processor-staging` after its staging-only variables/secrets have been configured on that Worker. Its cron triggers are enabled by the checked-in Wrangler config. Production names remain `m2m-web` and `m2m-processor`.
+8. Verify the health endpoint returns `ready` and test public and private media routes.
 
 ## 4. Processor Worker (`m2m-processor`)
 

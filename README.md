@@ -10,7 +10,7 @@ Independent comic publishing and reading platform.
 - **Media on the B2 migration branch**: Backblaze B2 S3-compatible storage, separate public/private buckets and a B2-backed processor.
 - **Processor**: separate scheduled Cloudflare Worker for image validation, publishing, cleanup, account purge and orphan scanning.
 
-The B2 work is isolated on `feature/backblaze-b2-storage`; `main` is not changed by this migration.
+The B2 work is isolated on `feature/backblaze-b2-storage`; `main` is not changed by this migration. The app build supports an isolated staging Worker name through `M2M_WORKER_NAME`; the default production name remains `m2m-web`.
 
 ## Quick start
 
