@@ -1,0 +1,74 @@
+{
+  "name": "m2m",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "test": "tsx --tsconfig tsconfig.test.json --test tests/*.test.ts tests/*.test.tsx",
+    "test:db": "./scripts/test-db.sh",
+    "test:db:embedded": "node scripts/test-db-embedded.mjs",
+    "worker:install": "npm --prefix workers/processor ci",
+    "worker:typecheck": "npm --prefix workers/processor run typecheck",
+    "worker:test": "npm --prefix workers/processor test",
+    "worker:build": "npm --prefix workers/processor run build",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "vite preview",
+    "deploy:vinext": "vinext-cloudflare deploy",
+    "test:e2e": "playwright test",
+    "check:env": "node scripts/check-env.mjs",
+    "verify:all": "bash scripts/verify-all.sh",
+    "vendor:pdfjs": "node scripts/vendor-pdfjs.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.600.0",
+    "@aws-sdk/s3-request-presigner": "^3.600.0",
+    "@supabase/ssr": "^0.5.0",
+    "@supabase/supabase-js": "^2.45.0",
+    "next": "^15.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
+    "@playwright/test": "^1.56.0",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vinext/cloudflare": "^1.5.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-rsc": "^0.5.40",
+    "autoprefixer": "^10",
+    "cf": "^1.0.0-rc.6",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "eslint": "^9.39.2",
+    "eslint-config-next": "^15.5.29",
+    "pg": "^8.16.0",
+    "postcss": "8.5.33",
+    "react-server-dom-webpack": "^19.3.1",
+    "tailwindcss": "^3.4",
+    "tsx": "^4.19.0",
+    "typescript": "^5",
+    "vinext": "^1.4.7",
+    "vite": "^8.4.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "@embedded-postgres/windows-x64@19.0.0-beta.20": true,
+    "workerd@1.20261201.1": true,
+    "workerd@1.20261208.1": true
+  },
+  "overrides": {
+    "fflate": "0.7.5",
+    "postcss": "8.5.33"
+  }
+}
