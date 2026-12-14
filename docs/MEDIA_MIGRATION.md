@@ -13,7 +13,7 @@ fixed: `scripts/migrate-mature-media.mjs`.
 ## Preconditions
 
 - Migrations applied; you know which series/assets are rated `mature`.
-- `B2_PRIVATE_BUCKET` configured (or the `restricted/` prefix confirmed NOT reachable via the public CDN domain).
+- Separate `B2_PUBLIC_BUCKET` and `B2_PRIVATE_BUCKET` configured; the private bucket is private and has no public delivery hostname. A `restricted/` key prefix alone is not a privacy boundary.
 - `B2_ENDPOINT`, `B2_REGION`, `B2_APPLICATION_KEY_ID`, and `B2_APPLICATION_KEY` configured on the execution host.
 - Server-only B2 credentials available to the script's environment; never commit them.
 - A recent database backup / export of `chapter_assets.storage_key` and `series.cover_url` values.
@@ -43,7 +43,7 @@ skipped — verify this in the report).
 ## 3. Verify
 
 - Report totals: migrated + skipped + failed = candidates from the dry run; failed must be 0 (investigate and re-run otherwise).
-- Spot-check: a mature asset via `/api/media/[assetId]` as an ineligible user returns 403; as an eligible verified adult it 302s to a short-lived signed URL.
+- Spot-check: a mature asset via `/api/media/[assetId]` as an ineligible user returns 403; as an eligible adult only when the separate legal/SEC-007 gate is approved, it 302s to a short-lived signed URL.
 - Spot-check: the old public CDN URL for a migrated object returns 404 / is not served.
 - Spot-check: a public (non-mature) asset still redirects to the CDN unchanged.
 

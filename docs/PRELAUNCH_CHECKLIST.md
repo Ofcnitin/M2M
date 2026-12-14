@@ -4,20 +4,20 @@ This checklist is the release gate. A checked box must be supported by an actual
 
 ## Code and CI
 
-- [ ] B2 S3-compatible storage adapter replaces R2-specific app storage calls.
-- [ ] Processor uses B2-compatible storage operations; no native R2 binding remains.
-- [ ] Scheduled polling/reconciliation discovers pending chapter assets and cover uploads.
-- [ ] Polling is idempotent, bounded, concurrency-safe and retryable.
-- [ ] B2 version-aware deletion is implemented and tested for privacy erasure/account purge.
-- [ ] App and processor unit/integration tests pass.
-- [ ] Full GitHub Actions workflow is green on the release commit.
+- [x] B2 S3-compatible storage adapter replaces R2-specific app storage operations on the feature branch (historical `src/lib/r2.ts` module name is retained for compatibility).
+- [x] Processor uses B2-compatible storage operations; no native R2 binding remains.
+- [x] Scheduled polling/reconciliation discovers pending chapter assets and registered cover uploads.
+- [ ] Polling is idempotent, bounded, concurrency-safe and retryable in a real B2/Supabase staging environment.
+- [x] B2 version-aware deletion is implemented with mock/unit coverage for processor cleanup, account purge and mature-media migration.
+- [ ] App and processor unit/integration tests pass on the latest release commit (current GitHub Actions run must finish green).
+- [ ] Full GitHub Actions workflow is green on the exact release commit.
 - [ ] Staging browser and backend E2E tests pass.
 - [ ] Secret scan confirms no credentials in source, build output, logs or artifacts.
 
 ## Hosted services
 
 - [ ] Supabase project ref and region verified in dashboard. Previously recorded project: `ahmlyplusekptxuiffxs`, `eu-west-1` (Ireland).
-- [ ] Hosted migration history compared with repository migrations through `0046`; pending migrations reviewed before approval.
+- [ ] Hosted migration history compared with repository migrations through `0047`; pending migrations reviewed before approval.
 - [ ] Auth Site URL, callback URLs, email confirmation and SMTP tested.
 - [ ] Backups/PITR configured and restore procedure rehearsed.
 - [ ] Separate staging and production Supabase projects/keys are used.

@@ -1,87 +1,75 @@
-# Backblaze B2 storage migration plan
+# Backblaze B2 storage migration
 
-Status: B2 application adapter, B2 polling processor, cover job registration, B2 mature-media migration utility and release runbooks are implemented on the isolated feature branch. CI and real staging validation remain release gates. No production configuration, hosted database, bucket access policy, or secrets have been changed.
+## Current status
 
-## Target release architecture
+The B2 implementation is complete in code on `feature/backblaze-b2-storage`; `main` and live infrastructure have not been changed. The app storage adapter, B2 processor, scheduled polling, durable cover upload jobs, version-aware deletion, mature-media migration utility, environment checks and release documentation are present. CI and staging validation remain release gates. No production buckets, access policies, hosted database, Cloudflare Workers or secrets have been changed.
 
-- App: Next.js 15 / React 19 built for Cloudflare Workers using vinext.
-- Database and authentication: hosted Supabase project in eu-west-1 (Ireland), project ref previously recorded as `ahmlyplusekptxuiffxs`. Verify the dashboard before deployment.
-- Object storage: Backblaze B2 S3-compatible API, with separate public-read and private buckets.
-- Processor: separate Cloudflare Worker using the B2 S3-compatible API and scheduled polling/reconciliation. Event Notifications are optional and are not a release dependency.
-- Mature content: disabled. Restricted assets remain in the private bucket and are served only through authenticated application routes with short-lived signed GET URLs.
+## Target architecture
 
-## Account facts observed
+- **Application:** Next.js 15 / React 19 built for Cloudflare Workers using vinext.
+- **Database/auth:** Supabase Postgres and Auth. Confirm actual project ref/region in dashboard; historical repository notes conflict.
+- **Media:** Backblaze B2 S3-compatible API with an ordinary-media public-read bucket and a physically private restricted-media bucket.
+- **Processor:** separate Cloudflare Worker using B2 SigV4 and scheduled polling; Event Notifications and Cloudflare Queues are not required.
+- **Mature content:** OFF. Restricted assets stay private and are served only through authenticated routes with short-lived signed GET URLs.
 
-The Backblaze dashboard screenshots show:
-- Region endpoint: `s3.eu-central-003.backblazeb2.com`.
-- `m2m-media`: private, currently empty.
-- `m2m-media-private`: private, currently empty.
-- Both buckets show "Keep all versions" and encryption enabled.
+## B2 account observations
 
-The current two-bucket setup is not yet ready for ordinary public CDN delivery because both buckets are private. Do not change either bucket's access level during implementation. The final deployment setup must designate/create a public-read bucket for ordinary content and retain a private bucket for restricted content. Confirm exact bucket names and access policy before entering production configuration.
+Previously supplied dashboard screenshots showed:
+- Endpoint `https://s3.eu-central-003.backblazeb2.com`.
+- Buckets `m2m-media` and `m2m-media-private`.
+- Both buckets were private, empty and configured to keep versions.
 
-## Why a storage adapter is required
+Confirm these details again before deployment. Ordinary public CDN delivery will not work while the public bucket remains private. Do not silently change its access policy; either deliberately configure the intended public bucket as public-read or create a separate public-read bucket. Keep the restricted bucket private and without a public hostname.
 
-The app's `src/lib/r2.ts` is already built on AWS SDK S3 commands and presigned PUT/GET, but it hardcodes the R2 endpoint and R2 environment names. This can be generalized to a provider-neutral S3-compatible client configured for B2. All callers currently import from the historical `r2.ts` module; keep a compatibility export during migration or update every import in one tested change.
+## Implemented application storage
 
-The processor now uses a dependency-free B2 S3 SigV4 client in `workers/processor/src/s3.ts` for reads, listing, version enumeration and deletion. `workers/processor/src/index.ts` uses scheduled polling for pending chapter assets and durable cover jobs; it no longer declares R2 bindings or consumes queue events. Validate this integration in CI and against staging B2 before deployment.
+The legacy module path `src/lib/r2.ts` is retained to avoid changing every caller, but it now constructs an AWS SDK S3-compatible client against the configured B2 endpoint. It uses B2 application keys, separate public/private bucket names, presigned PUT/GET operations and privacy checks. `src/lib/storage-config.ts` rejects missing values, incorrect region endpoints, non-HTTPS delivery URLs, shared buckets and mismatched `B2_PUBLIC_BASE_URL` / `NEXT_PUBLIC_CDN_URL` hostnames.
 
-## Polling-first processing design
+There is no intended silent R2 fallback on this branch.
 
-Do not wait for Backblaze Event Notifications. The processor must use scheduled reconciliation to find unprocessed assets and pending cover uploads, then invoke the same idempotent validation path used for event-triggered work.
+## Implemented processor
 
-Requirements before enabling creator uploads:
-1. Query only authoritative pending database records; never infer privacy from a client-supplied value.
-2. Resolve each object's bucket from the owning series' database content rating; fail closed when the rating is unavailable.
-3. Process both ordinary and restricted assets without crossing bucket boundaries.
-4. Make repeated scans safe: ready/failed records are no-ops, concurrent runs cannot publish invalid assets, and transient errors remain eligible for retry.
-5. Cover uploads must be discoverable after a browser upload completes. The current cover-signing route returns a key but does not persist a pending-cover job; implementation must add a durable database-backed registration mechanism or another demonstrably reliable reconciliation strategy. Do not claim cover processing works until tested.
-6. Cleanup and orphan scanning must work against B2 pagination and versioning.
-7. Account deletion must permanently remove all versions where erasure is required, not merely create a delete marker.
+`workers/processor/src/s3.ts` implements the dependency-free B2 SigV4 operations used by the processor: HEAD, range GET, object listing, version listing, object deletion and explicit version deletion.
 
-Cover registration is implemented through migration `0047_b2_cover_upload_jobs.sql` and the `register_cover_upload` / `claim_cover_upload_jobs` RPCs. Apply it to a disposable local or staging database and test the authenticated ownership/privacy checks before deployment. No production schema changes are pre-approved by this plan.
+`workers/processor/src/index.ts` uses scheduled polling:
+- Chapter assets are discovered from authoritative pending/processing database rows. The series rating determines bucket choice; unknown/invalid ratings fail closed.
+- Cover uploads are registered through `register_cover_upload` before the signed PUT URL is returned. Migration `0047_b2_cover_upload_jobs.sql` adds durable jobs and the `claim_cover_upload_jobs` leasing RPC.
+- Cleanup enumerates object versions and delete markers; key-only deletion is not considered permanent erasure.
+- Account purge deletes all versions in the account's avatar/banner and private support prefixes before Auth deletion.
+- Orphan scans record candidates for review; they do not automatically delete them.
+- Crons: every five minutes for scheduled jobs, assets, cover jobs, cleanup and purge; daily at 03:00 UTC for the bounded orphan scan.
 
-## B2 S3 compatibility and safety
+These behaviors have code-level CI/unit coverage; actual B2 API behavior, cron operation and hosted Supabase authorization still need staging validation.
 
-- Use SigV4 and the regional endpoint shown by the account; confirm the region from the B2 dashboard/API before configuration.
-- Presigned PUT and GET are supported; browser CORS must allow the application origin and PUT headers.
-- B2 bucket access is bucket-level (private or public-read); do not rely on per-object ACLs.
-- Public assets may use a public delivery hostname only after the public bucket is intentionally configured and tested.
-- Restricted assets must never use the public hostname. Use authenticated routes and short-lived signed GET URLs.
-- Keep B2 credentials server-side only. Never use `NEXT_PUBLIC_` for application keys.
+## Mature-media migration
 
-## Versioning and deletion
+`scripts/migrate-mature-media.mjs` now uses B2 credentials and endpoint configuration. It copies public-keyed mature media to the private bucket, verifies the destination, updates the database reference, then permanently deletes every public source version and delete marker. It has dry-run and rollback planning modes; it must be rehearsed against a backup-backed staging copy before production use.
 
-The observed buckets retain all versions. A key-only DeleteObject is not proof of permanent erasure. Implement and test version-aware listing and deletion for account purge and privacy erasure. Do not add lifecycle rules or change retention until the retention/recovery policy is agreed.
+## Configuration contract
 
-## Configuration contract (target; do not configure until code lands)
-
+App and processor require:
 - `B2_REGION`
 - `B2_ENDPOINT`
 - `B2_APPLICATION_KEY_ID`
 - `B2_APPLICATION_KEY`
 - `B2_PUBLIC_BUCKET`
 - `B2_PRIVATE_BUCKET`
-- `B2_PUBLIC_BASE_URL`
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_KEY`
 
-The target app/processor must have no silent R2 fallback. Remove obsolete R2 variables only after all application and processor code has migrated and tests pass.
+App additionally requires `B2_PUBLIC_BASE_URL`; the browser bundle requires `NEXT_PUBLIC_CDN_URL` to be the same HTTPS hostname. The processor also requires `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`. All credentials stay server-side.
 
 ## Release sequence
 
-1. Implement provider-neutral B2 S3 adapter in the app and processor.
-2. Implement durable polling/reconciliation for chapter assets and covers.
-3. Implement version-aware deletion, cleanup, and orphan scan.
-4. Add unit, integration, privacy, retry, duplicate-scan, concurrency, and deletion tests.
-5. Update health checks, environment validation, Wrangler configuration, mature-media migration tooling, and B2 deployment documentation.
-6. Run full repository verification and create a draft PR; keep `main` unchanged until review and approval.
-7. Provision staging buckets/Worker/Supabase settings, deploy staging, and verify end-to-end.
-8. Only after staging sign-off, prepare a single ordered production deployment checklist. Production migration/deployment requires explicit approval.
+1. Complete the current GitHub Actions run and fix any failures on this feature branch.
+2. Compare hosted Supabase migration history with the repository through migration 0047; apply it to staging only after review.
+3. Configure staging B2 buckets, privacy policy, CORS and a least-privilege application key.
+4. Configure separate staging app and processor Workers with staging-only Supabase/B2 resources.
+5. Test signed uploads, chapter and cover processing, invalid-media rejection, public/private boundaries, version erasure, account purge, cron triggers and browser flows.
+6. Complete legal, backups/restore, monitoring, domain, admin MFA and release checklist reviews.
+7. Only after staging sign-off, prepare production migration/deployment steps. Production changes require explicit release approval.
 
-## Explicit non-goals
+## Non-goals
 
-- No production R2 changes or data migration.
-- No hosted Supabase DDL or migration application without explicit approval.
-- No bucket ACL changes, bucket creation, lifecycle changes, or secret creation by this code task.
+- No production bucket creation or ACL changes.
+- No hosted Supabase migration without explicit approval.
+- No production Worker deployment or secret mutation without explicit approval.
 - No mature-content enablement.
