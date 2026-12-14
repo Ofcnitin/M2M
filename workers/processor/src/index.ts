@@ -133,7 +133,7 @@ async function runCleanup(env:Env,s3:B2S3) {
     try {
       const referenced=await db<boolean>(env,"rpc/cleanup_is_referenced",{method:"POST",body:JSON.stringify({k:job.object_key})});
       if(!referenced) {
-        const seriesId=job.object_key.replace(/^restricted\\//,"").split("/")[0];
+        const seriesId=job.object_key.replace(/^restricted\//,"").split("/")[0];
         let rating:string|null=null;
         if(UUID.test(seriesId)) { try { rating=await ratingForSeries(env,seriesId); } catch { /* series may already be gone */ } }
         const bucket=await resolveBucket(env,job.object_key,rating ?? (privateKey(job.object_key)?"mature":"everyone"));
