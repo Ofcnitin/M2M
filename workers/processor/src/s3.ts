@@ -50,16 +50,13 @@ export class B2S3 {
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
     const date = amzDate.slice(0, 8);
     const payloadHash = await sha256("");
-    const host = this.endpoint.host;
-    const allHeaders: Record<string, string> = {
-      ...headers,
-      ...(range ? { range } : {}),
-      host,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": amzDate,
-    }; */
-    const names = Object.keys(allHeaders).map(k => k.toLowerCase()).sort();
-    const canonicalHeaders = names.map(k => `${k}:${allHeaders[k].trim().replace(/\s+/g, " ")}\\n`).join("");
+    const normalized: Record<string, string> = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+    if (range) normalized.range = range;
+    normalized.host = this.endpoint.host;
+    normalized["x-amz-content-sha256"] = payloadHash;
+    normalized["x-amz-date"] = amzDate;
+    const names = Object.keys(normalized).sort();
+    const canonicalHeaders = names.map(k => `${k}:${normalized[k].trim().replace(/\s+/g, " ")}\n`).join("");
     const signedHeaders = names.join(";");
     const canonicalRequest = [method, path, qs, canonicalHeaders, signedHeaders, payloadHash].join("\n");
     const scope = `${date}/${this.config.region}/s3/aws4_request`;
