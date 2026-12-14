@@ -30,7 +30,7 @@ begin
     raise exception 'invalid cover metadata';
   end if;
   if p_object_key !~ ('^' || case when rating = 'mature' then 'restricted/' else '' end ||
-      p_series_id::text || '/cover/[0-9a-fA-F-]{36}\\.(jpg|png|webp)$') then
+      p_series_id::text || '/cover/[0-9a-fA-F-]{36}\.(jpg|png|webp)$') then
     raise exception 'cover key does not match series privacy';
   end if;
   insert into cover_upload_jobs(series_id,object_key,mime_type,expected_size)
