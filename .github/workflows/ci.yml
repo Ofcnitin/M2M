@@ -100,6 +100,12 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: supabase/setup-cli@v1
       - run: npm ci
+      - name: Build Next.js production app for backend E2E
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          NEXT_PUBLIC_CDN_URL: https://media.example.com
       - run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector   # applies every migration from empty
       - name: Run backend contract specs (anon key only, local stack)
         run: |
