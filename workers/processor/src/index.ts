@@ -176,16 +176,12 @@ async function processPendingAssets(env:Env,s3:B2S3) {
 }
 async function processPendingCovers(env:Env,s3:B2S3) {
   const jobs=await db<{id:string;series_id:string;object_key:string;mime_type:string;expected_size:number;created_at:string}[]>(
-    env,"cover_upload_jobs?status=in.(pending,processing)&select=id,series_id,object_key,mime_type,expected_size,created_at&order=created_at.asc&limit=100");
+    env,"rpc/claim_cover_upload_jobs",{method:"POST",body:JSON.stringify({p_limit:100})});
   for(const job of jobs) {
-    try {
-      const claimed=await db<unknown[]>(env,`cover_upload_jobs?id=eq.${job.id}&status=in.(pending,processing)`,{
-        method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({status:"processing",updated_at:new Date().toISOString()})
-      });
-      if(claimed.length) await processCover(env,s3,job);
-    } catch(e) {
+    try { await processCover(env,s3,job); }
+    catch(e) {
       console.error(JSON.stringify({evt:"cover_poll_failed",key:job.object_key,error:String(e)}));
-      await db(env,`cover_upload_jobs?id=eq.${job.id}`,{method:"PATCH",body:JSON.stringify({status:"pending",attempts:1,last_error:String(e).slice(0,300),updated_at:new Date().toISOString()})}).catch(()=>{});
+      await db(env,`cover_upload_jobs?id=eq.${job.id}`,{method:"PATCH",body:JSON.stringify({status:"pending",last_error:String(e).slice(0,300),updated_at:new Date().toISOString()})}).catch(()=>{});
       if(e instanceof Retryable) throw e;
     }
   }
