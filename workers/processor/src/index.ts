@@ -197,14 +197,22 @@ async function processPendingCovers(env:Env,s3:B2S3) {
   }
 }
 export async function deletePrefix(s3:B2S3,bucket:string,prefix:string) {
-  let token:string|undefined,pages=0;
-  do {
-    const page=await s3.listObjects(bucket,prefix,token,500);
-    for(const o of page.objects) await deleteAllVersions(s3,bucket,o.key);
-    if (page.truncated && !page.nextToken) throw new Error(`B2 returned a truncated account listing without a continuation token for ${prefix}`);
-    token=page.truncated?page.nextToken:undefined;
-    if(++pages>100) throw new Error("Account purge listing exceeded safety limit");
-  } while(token);
+  let keyMarker:string|undefined, versionMarker:string|undefined, pages=0;
+  while (true) {
+    // ListObjectVersions is intentional: ListObjects omits keys whose latest entry is a delete marker,
+    // but older object versions can still exist and must be erased before account deletion.
+    const page=await s3.listObjectVersions(bucket,prefix,keyMarker,versionMarker,500);
+    for(const version of page.versions) {
+      if(!version.key.startsWith(prefix)) continue;
+      await s3.deleteObjectVersion(bucket,version.key,version.versionId);
+    }
+    if(!page.truncated) break;
+    if(!page.keyMarker) throw new Error(`B2 returned a truncated account version listing without a next key marker for ${prefix}`);
+    if(page.keyMarker===keyMarker && page.versionIdMarker===versionMarker) throw new Error(`B2 account version listing did not advance for ${prefix}`);
+    keyMarker=page.keyMarker;
+    versionMarker=page.versionIdMarker;
+    if(++pages>100) throw new Error("Account purge version listing exceeded safety limit");
+  }
 }
 async function stillDue(env:Env,id:string) {
   const rows=await db<{user_id:string}[]>(env,`account_deletion_requests?select=user_id&user_id=eq.${id}&scheduled_for=lte.${encodeURIComponent(new Date().toISOString())}`);

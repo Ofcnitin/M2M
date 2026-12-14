@@ -12,8 +12,9 @@ function storage(objects:string[]) {
    const start=token?Number(token):0, page=matches.slice(start,start+max);
    return {objects:page.map(key=>({key,size:10,lastModified:new Date().toISOString()})),truncated:start+max<matches.length,nextToken:String(start+max)};
   },
-  listObjectVersions:async(_bucket:string,key:string)=>{
-   return {versions:[{key,versionId:"v1",isLatest:true,lastModified:new Date().toISOString(),size:10,deleteMarker:false}],truncated:false};
+  listObjectVersions:async(_bucket:string,prefix:string,keyMarker?:string,versionMarker?:string)=>{
+   const matches=objects.filter(key=>key.startsWith(prefix)).sort().filter(key=>!keyMarker||key>keyMarker||key===keyMarker&&versionMarker!=="v1");
+   return {versions:matches.map(key=>({key,versionId:"v1",isLatest:true,lastModified:new Date().toISOString(),size:10,deleteMarker:false})),truncated:false};
   },
   deleteObjectVersion:async(_bucket:string,key:string,versionId:string)=>{deleted.push(`${key}:${versionId}`);}
  };
@@ -59,19 +60,22 @@ test("account purge does not delete auth user when deletion request was cancelle
  assert.deepEqual(b.deleted,[]); assert.ok(!calls.some(x=>x.startsWith("DELETE")));
 });
 
-test("version cleanup fails closed when a truncated B2 listing omits its next marker",async()=>{
+test("account purge erases old versions hidden behind a latest delete marker",async()=>{
+ const deleted:string[]=[];
  const fake={
-  listObjects:async()=>({objects:[{key:`avatars/${U}/a.png`,size:1,lastModified:new Date().toISOString()}],truncated:false}),
+  listObjectVersions:async()=>({versions:[
+   {key:`avatars/${U}/hidden.png`,versionId:"old-version",isLatest:false,lastModified:"",size:4,deleteMarker:false},
+   {key:`avatars/${U}/hidden.png`,versionId:"latest-delete-marker",isLatest:true,lastModified:"",size:0,deleteMarker:true},
+  ],truncated:false}),
+  deleteObjectVersion:async(_bucket:string,key:string,id:string)=>{deleted.push(`${key}:${id}`);},
+ } as unknown as B2S3;
+ await deletePrefix(fake,"public",`avatars/${U}/`);
+ assert.deepEqual(deleted,[`avatars/${U}/hidden.png:old-version`,`avatars/${U}/hidden.png:latest-delete-marker`]);
+});
+test("account purge fails closed when a truncated version listing has no next marker",async()=>{
+ const fake={
   listObjectVersions:async()=>({versions:[],truncated:true}),
   deleteObjectVersion:async()=>{},
  } as unknown as B2S3;
- await assert.rejects(()=>deletePrefix(fake,"public",`avatars/${U}/`),/truncated version listing without a next key marker/);
-});
-test("account purge listing fails loudly when B2 omits a continuation token",async()=>{
- const fake={
-  listObjects:async()=>({objects:[],truncated:true}),
-  listObjectVersions:async()=>({versions:[],truncated:false}),
-  deleteObjectVersion:async()=>{},
- } as unknown as B2S3;
- await assert.rejects(()=>deletePrefix(fake,"public",`avatars/${U}/`),/truncated account listing without a continuation token/);
+ await assert.rejects(()=>deletePrefix(fake,"public",`avatars/${U}/`),/truncated account version listing without a next key marker/);
 });
