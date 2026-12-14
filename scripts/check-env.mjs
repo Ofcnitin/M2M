@@ -10,6 +10,13 @@ for (const k of ["NEXT_PUBLIC_SUPABASE_URL","NEXT_PUBLIC_SUPABASE_ANON_KEY","NEX
 }
 if (env.B2_PUBLIC_BUCKET && env.B2_PRIVATE_BUCKET && env.B2_PUBLIC_BUCKET.trim() === env.B2_PRIVATE_BUCKET.trim()) problems.push("B2_PUBLIC_BUCKET and B2_PRIVATE_BUCKET must differ");
 if (env.B2_REGION && env.B2_ENDPOINT && env.B2_ENDPOINT.replace(/\/$/,"") !== `https://s3.${env.B2_REGION}.backblazeb2.com`) problems.push("B2_ENDPOINT does not match B2_REGION");
+if (env.B2_PUBLIC_BASE_URL && env.NEXT_PUBLIC_CDN_URL) {
+  try {
+    const publicOrigin = new URL(env.B2_PUBLIC_BASE_URL).origin;
+    const browserOrigin = new URL(env.NEXT_PUBLIC_CDN_URL).origin;
+    if (publicOrigin !== browserOrigin) problems.push("B2_PUBLIC_BASE_URL and NEXT_PUBLIC_CDN_URL must use the same public delivery hostname");
+  } catch { problems.push("B2_PUBLIC_BASE_URL and NEXT_PUBLIC_CDN_URL must be valid URLs"); }
+}
 if (env.ANALYTICS_SALT && env.ANALYTICS_SALT.length < 16) problems.push("ANALYTICS_SALT must be at least 16 characters");
 for (const k of Object.keys(env)) if (/^NEXT_PUBLIC_.*(SERVICE|SECRET|B2_)/i.test(k)) problems.push(`${k}: secrets must never use NEXT_PUBLIC_ prefix`);
 if (env.NEXT_PUBLIC_SUPABASE_URL && !/^https:\/\//.test(env.NEXT_PUBLIC_SUPABASE_URL)) problems.push("NEXT_PUBLIC_SUPABASE_URL must be https");
