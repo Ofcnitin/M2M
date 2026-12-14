@@ -43,3 +43,20 @@ grant execute on function register_cover_upload(uuid,text,text,bigint) to authen
 
 revoke all on cover_upload_jobs from service_role;
 grant select, update on cover_upload_jobs to service_role;
+
+-- Atomic lease: concurrent cron invocations cannot claim the same job.
+create or replace function claim_cover_upload_jobs(p_limit integer default 100)
+returns setof cover_upload_jobs language sql security definer set search_path = public as $$
+  update cover_upload_jobs j
+  set status = 'processing', attempts = attempts + 1, updated_at = now()
+  where j.id in (
+    select id from cover_upload_jobs
+    where status = 'pending' or (status = 'processing' and updated_at < now() - interval '10 minutes')
+    order by created_at
+    for update skip locked
+    limit greatest(1, least(p_limit, 200))
+  )
+  returning j.*
+$$;
+revoke execute on function claim_cover_upload_jobs(integer) from public, anon, authenticated;
+grant execute on function claim_cover_upload_jobs(integer) to service_role;
