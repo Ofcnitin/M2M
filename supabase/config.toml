@@ -1,0 +1,52 @@
+# Committed Supabase CLI configuration (do not rely on `supabase init` in CI).
+# This is the LOCAL development/testing project. Production runs on the existing
+# M2M Supabase project (Mumbai / ap-south-1) and is migrated with
+# `supabase db push` — see docs/DATABASE_MIGRATION_GUIDE.md.
+project_id = "m2m"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+
+[inbucket]
+enabled = true
+port = 54324
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/auth/callback", "http://127.0.0.1:3000/auth/callback"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false # local only; production MUST require confirmation (see docs/PRODUCTION_DEPLOYMENT.md)
+
+[storage]
+enabled = false # media lives in Cloudflare R2, not Supabase Storage
+
+[analytics]
+enabled = false
+
+# Local-only Auth throttles (the HOSTED project's equivalents are set in the Supabase dashboard:
+# Authentication -> Rate Limits; see docs/PRODUCTION_DEPLOYMENT.md). Registration abuse is bounded by these.
+[auth.rate_limit]
+email_sent = 4
+sign_in_sign_ups = 30
+token_refresh = 150

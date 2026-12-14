@@ -1,0 +1,104 @@
+@import url("https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap");
+@tailwind base; @tailwind components; @tailwind utilities;
+:root{--accent-ink:#1f5f9e;--bg:#e8eef6;--hi:#fff;--lo:#c3cfde;--ink:#000;--mute:#5b6878;--blue:#7fb6f0;--blue2:#d6e9fb}
+@media (prefers-color-scheme:dark){:root{--accent-ink:#5aa2ea;--bg:#15181d;--hi:#21262d;--lo:#07080a;--ink:#f2f6fb;--mute:#8d99a8;--blue:#5aa2ea;--blue2:#1d2a3a}}
+:root[data-theme="light"]{color-scheme:light;--accent-ink:#1f5f9e;--bg:#e8eef6;--hi:#fff;--lo:#c3cfde;--ink:#000;--mute:#5b6878;--blue:#7fb6f0;--blue2:#d6e9fb}
+:root[data-theme="dark"]{color-scheme:dark;--accent-ink:#5aa2ea;--bg:#15181d;--hi:#21262d;--lo:#07080a;--ink:#f2f6fb;--mute:#8d99a8;--blue:#5aa2ea;--blue2:#1d2a3a}
+body{background:var(--bg);color:var(--ink)}
+@layer components{
+ .neu{@apply rounded-3xl bg-bg;box-shadow:7px 7px 16px var(--lo),-7px -7px 16px var(--hi)}
+ .neu-sm{@apply rounded-2xl bg-bg;box-shadow:4px 4px 9px var(--lo),-4px -4px 9px var(--hi)}
+ .neu-in{@apply rounded-2xl bg-bg;box-shadow:inset 5px 5px 11px var(--lo),inset -5px -5px 11px var(--hi)}
+ .btn{@apply neu-sm px-4 py-2 text-sm transition-shadow active:[box-shadow:inset_4px_4px_9px_var(--lo),inset_-4px_-4px_9px_var(--hi)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;border:var(--edge-w) solid var(--edge)}
+ .btn-primary{@apply btn bg-ink font-semibold;color:var(--bg)}
+}
+/* Buttons (.btn, inherited by .btn-primary via @apply) and text fields get a 3:1 edge (WCAG 1.4.11); neumorphic shadows alone are ~1.2:1. Cards, tiles and notices stay shadow-only. */
+:root{--m2m-ink:var(--ink);--m2m-bg:var(--bg);--m2m-lo:var(--lo);--m2m-hi:var(--hi);--edge-w:2px;--edge:color-mix(in srgb,var(--ink) 48%,transparent)}
+input.neu-in,select.neu-in,textarea.neu-in{border:var(--edge-w) solid var(--edge)}
+:root[data-contrast="high"]{--edge:var(--ink)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Sakuga VFX: preserve M2M's minimal monochrome + light-blue visual language. */
+:root{--sk-card:var(--bg);--sk-ink:var(--ink);--sk-dim:var(--mute);--sk-soft:var(--lo);--sk-pri:var(--blue);--sk-pri-ink:var(--ink);--sk-acc:var(--blue);--sk-track:var(--lo);--sk-on-pri:var(--bg);--sk-sh:5px 5px 11px var(--lo),-5px -5px 11px var(--hi);--sk-btn-sh:var(--sk-sh);--sk-btn-line:var(--edge);--sk-alt-sh:var(--sk-sh);--sk-alt-line:var(--edge);--sk-tick:var(--ink);--sk-fill:var(--blue);--sk-bw:var(--edge-w);--sk-r:1rem}
+sakuga-button{display:inline-block;vertical-align:middle}
+sakuga-input{display:inline-block;max-width:100%;--sk-input-width:100%}sakuga-input.m2m-search-input{display:block;flex:1;min-width:0}
+sakuga-slider{display:block;max-width:100%;--sk-slider-width:100%}
+sakuga-progress{display:block;max-width:100%;--sk-progress-width:100%}
+sakuga-toast.m2m-sakuga-toast{position:fixed;z-index:2147483001;right:20px;bottom:20px;pointer-events:auto}
+sakuga-tooltip{display:inline-block;vertical-align:middle;margin:0}
+@media(prefers-color-scheme:dark){:root{--sk-card:var(--bg);--sk-ink:var(--ink);--sk-soft:var(--lo);--sk-acc:var(--blue)}}
+
+
+/* Aura Clash controls. Per-control layout/text fixes live in public/aura-clash/loader.js (shadow-root CSS). */
+aura-button.m2m-aura-button{display:inline-block;vertical-align:middle;max-width:100%;filter:saturate(.62)}
+aura-hold.m2m-aura-hold{display:inline-block;vertical-align:middle;max-width:100%;filter:saturate(.62)}
+aura-dropzone.m2m-aura-dropzone{display:block;max-width:100%;filter:saturate(.58)}
+aura-meter.m2m-aura-meter{display:block;max-width:100%;filter:saturate(.62)}
+aura-copy.m2m-aura-copy{display:inline-block;vertical-align:middle;max-width:100%;filter:saturate(.62)}
+aura-input.m2m-aura-input{display:block;width:100%;max-width:100%;filter:saturate(.62)}
+aura-checkbox.m2m-aura-checkbox{display:inline-block;vertical-align:middle;flex:none;filter:saturate(.62)}
+aura-toggle.m2m-aura-toggle{display:inline-block;vertical-align:middle;flex:none;filter:saturate(.62)}
+aura-radio.m2m-aura-radio{display:inline-block;max-width:100%;filter:saturate(.62)}
+aura-tabs.m2m-aura-tabs{display:inline-block;max-width:100%;filter:saturate(.62)}
+/* The toast host is a fixed, click-through overlay: it must never be a visible or click-blocking square. */
+aura-toast.m2m-aura-toast{position:fixed;z-index:2147483002;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));max-width:min(420px,calc(100vw - 32px));pointer-events:none;background:transparent;filter:saturate(.62)}
+.m2m-aura-toast-fallback:empty{display:none}
+.m2m-aura-toast-fallback:not(:empty){position:fixed;z-index:2147483002;right:16px;bottom:16px;max-width:min(420px,calc(100vw - 32px));padding:12px 16px;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:5px 5px 11px var(--lo),-5px -5px 11px var(--hi);font-size:14px}
+/* Visually hidden but focusable native mirror, so required/validation/FormData keep working. */
+.m2m-aura-mirror{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;margin:0;overflow:hidden}
+.m2m-aura-field{position:relative;padding-block:4px}
+aura-radio.m2m-aura-radio{margin-block:10px}
+aura-toggle.m2m-aura-toggle{margin-block:8px}
+aura-tabs.m2m-aura-tabs{margin-block:6px}
+@media(prefers-reduced-motion:reduce){aura-button.m2m-aura-button,aura-hold.m2m-aura-hold,aura-dropzone.m2m-aura-dropzone,aura-meter.m2m-aura-meter,aura-copy.m2m-aura-copy,aura-input.m2m-aura-input,aura-checkbox.m2m-aura-checkbox,aura-toggle.m2m-aura-toggle,aura-radio.m2m-aura-radio,aura-tabs.m2m-aura-tabs,aura-toast.m2m-aura-toast{display:none!important}}
+
+/* Header theme switch: the Aura toggle is gallery-sized, so scale it to nav height. */
+.m2m-theme aura-toggle.m2m-aura-toggle{zoom:.42;margin:-6px -10px}
+.m2m-theme{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--mute)}
+
+/* In-app accessibility preferences (see lib/theme.ts). The OS request is handled by the media queries above. */
+:root[data-contrast="high"]{--mute:var(--ink)}
+:root[data-contrast="high"] .neu,:root[data-contrast="high"] .neu-sm,:root[data-contrast="high"] .btn{outline:1px solid var(--ink)}
+:root[data-motion="reduce"] *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition:none!important;scroll-behavior:auto!important}
+:root[data-motion="reduce"] aura-button,:root[data-motion="reduce"] aura-hold,:root[data-motion="reduce"] aura-dropzone,:root[data-motion="reduce"] aura-meter,:root[data-motion="reduce"] aura-copy,:root[data-motion="reduce"] aura-input,:root[data-motion="reduce"] aura-checkbox,:root[data-motion="reduce"] aura-toggle,:root[data-motion="reduce"] aura-radio,:root[data-motion="reduce"] aura-tabs,:root[data-motion="reduce"] aura-toast{display:none!important}
+
+/* ── Accent colour (Settings → Appearance). lib/appearance.ts sets the six --u-* colours on <html>; with no custom accent none of this applies and the blue above is untouched. ── */
+:root[data-accent]{--blue:var(--u-blue-l);--blue2:var(--u-wash-l);--accent-ink:var(--u-ink-l)}
+@media (prefers-color-scheme:dark){:root[data-accent]:not([data-theme="light"]){--blue:var(--u-blue-d);--blue2:var(--u-wash-d);--accent-ink:var(--u-ink-d)}}
+:root[data-accent][data-theme="dark"]{--blue:var(--u-blue-d);--blue2:var(--u-wash-d);--accent-ink:var(--u-ink-d)}
+
+/* ── App name styles use locally installed system fonts; no third-party font files are redistributed. ── */
+.brand-name{white-space:nowrap}
+:root[data-brand-font] .brand-name{font-weight:400;letter-spacing:.02em}
+:root[data-brand-font="1"] .brand-name{font-family:Georgia,serif;font-size:1.4rem}
+:root[data-brand-font="2"] .brand-name{font-family:"Trebuchet MS",Arial,sans-serif;font-size:1.6rem}
+:root[data-brand-font="3"] .brand-name{font-family:"Comic Sans MS",cursive;font-size:1.6rem}
+:root[data-brand-font="4"] .brand-name{font-family:"Courier New",monospace;font-size:1.7rem}
+:root[data-brand-font="5"] .brand-name{font-family:"Palatino Linotype",Palatino,serif;font-size:1.6rem}
+:root[data-brand-font="6"] .brand-name{font-family:"Brush Script MT",cursive;font-size:1.6rem}
+.brand-sample{font-weight:400;letter-spacing:.02em}
+
+/* ── Header, primary navigation and search (one header row, two equal buttons, one full-width search field) ── */
+.m2m-header-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.m2m-header-actions{display:flex;align-items:center;gap:.75rem}
+.btn.m2m-icon-btn{display:grid;place-items:center;width:2.5rem;height:2.5rem;padding:0}
+.m2m-primary-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin-top:1rem}
+.m2m-primary-nav .btn{display:flex;align-items:center;justify-content:center;height:3rem;text-align:center}
+.m2m-search{position:relative;display:block;width:100%;margin-top:1rem}
+.m2m-search-icon{position:absolute;left:1rem;top:50%;transform:translateY(-50%);z-index:2;pointer-events:none;color:var(--mute)}
+sakuga-input.m2m-search-input::part(input){padding-left:2.75rem;box-sizing:border-box}
+
+/* ── Floating bottom navigation: fixed, centred, over the content. Glass is drawn by lib/liquid-glass.ts (WebGL2); this CSS is the colourless smoky fallback. ── */
+:root{--dock-h:4.5rem;--dock-clear:calc(env(safe-area-inset-bottom,0px) + 5.75rem)}   /* space the dock occupies: floating things above it use this */
+.m2m-dock{position:fixed;left:0;right:0;margin-inline:auto;bottom:calc(env(safe-area-inset-bottom,0px) + .75rem);width:min(calc(100% - 2rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),26rem);height:var(--dock-h);z-index:30;border-radius:1.75rem;isolation:isolate;color:#fff;box-shadow:0 14px 34px rgba(0,0,0,.30),0 3px 8px rgba(0,0,0,.20)}
+.m2m-dock-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.m2m-dock[data-glass="pending"],.m2m-dock[data-glass="css"]{background:rgba(28,30,34,.58);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:0 14px 34px rgba(0,0,0,.30),0 3px 8px rgba(0,0,0,.20),inset 0 1px 0 rgba(255,255,255,.35),inset 0 -1px 0 rgba(255,255,255,.12)}
+@media (prefers-reduced-transparency:reduce){.m2m-dock[data-glass="css"]{background:rgb(30,32,36);-webkit-backdrop-filter:none;backdrop-filter:none}}
+.m2m-dock-items{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:100%;margin:0;padding:0;list-style:none}
+.m2m-dock-link{display:flex;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:.3rem;border-radius:1.75rem;font-size:.75rem;line-height:1;font-weight:500;color:rgba(255,255,255,.9);text-decoration:none;text-shadow:0 1px 2px rgba(0,0,0,.55);outline-offset:-4px;transition:color .15s}
+.m2m-dock-link svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.m2m-dock-link:hover,.m2m-dock-link[aria-current="page"]{color:#fff}
+.m2m-dock-link[aria-current="page"]{font-weight:600}
+.m2m-dock-link:focus-visible{outline:2px solid #fff}
+:root[data-contrast="high"] .m2m-dock{outline:1px solid #fff}
+.m2m-footer{padding-bottom:calc(var(--dock-clear) + 1rem)}   /* the last links stay reachable above the dock; the dock itself takes no space in the flow */
