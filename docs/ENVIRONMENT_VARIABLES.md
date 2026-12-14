@@ -27,15 +27,19 @@ Values are configured separately for local, staging and production. Never commit
 
 B2 credentials must never use a `NEXT_PUBLIC_` prefix. The private bucket must not have a public hostname or CDN route. Do not enable mature content during initial launch.
 
-## Processor Worker — migration incomplete
+## Processor Worker — B2
 
-The processor currently still uses native Cloudflare R2 bindings. It is **not compatible with B2 yet** and must not be deployed against B2 until the processor migration lands.
+The separate processor Worker uses the same B2 endpoint, region and bucket names as the app, plus its own server-side credentials:
+- `B2_ENDPOINT`
+- `B2_REGION`
+- `B2_APPLICATION_KEY_ID` (secret)
+- `B2_APPLICATION_KEY` (secret)
+- `B2_PUBLIC_BUCKET`
+- `B2_PRIVATE_BUCKET`
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_KEY` (secret)
 
-Target processor configuration will use the same B2 credentials and bucket names as the application, plus:
-- `SUPABASE_URL` variable
-- `SUPABASE_SERVICE_KEY` secret
-- Scheduled reconciliation (no Event Notifications dependency)
-- Version-aware deletion for retention and erasure
+It runs scheduled polling; it does not use R2 bindings or Cloudflare Queues. See [Worker deployment](WORKER_DEPLOYMENT.md). The worker validates separate bucket names and the exact HTTPS regional endpoint at startup.
 
 ## Other application variables
 
