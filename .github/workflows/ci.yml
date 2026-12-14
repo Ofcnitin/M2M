@@ -1,0 +1,115 @@
+name: ci
+
+on: [push, pull_request]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: app (lint, typecheck, unit, build, Cloudflare build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      # package-lock.json is committed: install reproducibly.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Next.js production build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          NEXT_PUBLIC_CDN_URL: https://media.example.com
+      - name: Cloudflare Workers (vinext) build
+        run: npm run build:vinext
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          NEXT_PUBLIC_CDN_URL: https://media.example.com
+      - name: Verify the deployment config points at a real Worker entrypoint
+        run: |
+          test -f cloudflare.config.ts
+          grep -q 'entrypoint: "vinext/server/fetch-handler"' cloudflare.config.ts
+          grep -q 'name: "m2m-web"' cloudflare.config.ts
+          test -d dist
+
+  database:
+    name: database (all migrations + every SQL suite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Rootless embedded PostgreSQL: no Docker required, and it never touches production.
+      - run: npm run test:db:embedded
+
+  worker:
+    name: processor worker (typecheck, tests, wrangler validation)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/processor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: workers/processor/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: browser e2e (public journeys)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          NEXT_PUBLIC_CDN_URL: https://media.example.com
+      - run: npm run test:e2e
+        env:
+          CI: "1"
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          NEXT_PUBLIC_CDN_URL: https://media.example.com
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
+  e2e-backend:
+    name: backend contract e2e (disposable local Supabase)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: supabase/setup-cli@v1
+      - run: npm ci
+      - run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector   # applies every migration from empty
+      - name: Run backend contract specs (anon key only, local stack)
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          export E2E_SUPABASE_URL="$API_URL" E2E_SUPABASE_ANON_KEY="$ANON_KEY"
+          npx playwright test e2e/staging.spec.ts --project=desktop
+        env:
+          CI: "1"
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          NEXT_PUBLIC_CDN_URL: https://media.example.com
+      - run: supabase stop --no-backup
+        if: always()
