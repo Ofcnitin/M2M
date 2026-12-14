@@ -1,0 +1,44 @@
+name = "m2m-processor"
+main = "src/index.ts"
+compatibility_date = "2024-09-01"
+
+# ── Storage ────────────────────────────────────────────────────────────────────
+# MEDIA: public bucket (everyone/teen content, public CDN domain).
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "m2m-media"
+
+# MEDIA_PRIVATE: the SEPARATE private bucket for mature (restricted/) media.
+# This binding is MANDATORY — the Worker throws rather than fall back to MEDIA.
+# Must match R2_PRIVATE_BUCKET in the Next.js application. MUST NOT have a public
+# custom domain or CDN route.
+[[r2_buckets]]
+binding = "MEDIA_PRIVATE"
+bucket_name = "m2m-media-private"
+
+# ── Queue ─────────────────────────────────────────────────────────────────────
+# Create both queues first:
+#   wrangler queues create m2m-uploads
+#   wrangler queues create m2m-uploads-dlq
+[[queues.consumers]]
+queue = "m2m-uploads"
+max_batch_size = 20
+max_batch_timeout = 5
+max_retries = 6
+dead_letter_queue = "m2m-uploads-dlq" # permanent/poison messages stop here instead of looping
+
+# ── Object-create notifications (BOTH buckets) ────────────────────────────────
+# Mature uploads land in the private bucket, so it needs its own notification —
+# do not rely on the public bucket's notification:
+#   wrangler r2 bucket notification create m2m-media         --event-type object-create --queue m2m-uploads
+#   wrangler r2 bucket notification create m2m-media-private --event-type object-create --queue m2m-uploads
+
+# No SUPABASE_URL is committed on purpose: the Worker refuses to start without it (assertEnv), so a
+# deploy that forgot it fails closed instead of pointing at a placeholder. Set it per environment:
+#   wrangler deploy --var SUPABASE_URL:https://<project-ref>.supabase.co     (staging or production ref)
+# or add it in the Cloudflare dashboard (Workers > m2m-processor > Settings > Variables).
+# Secret (never in this file):  wrangler secret put SUPABASE_SERVICE_KEY
+
+[triggers]
+crons = ["*/5 * * * *", "0 3 * * *"] # publish due scheduled chapters + drain cleanup; daily dry-run orphan scan
+# The 03:00 UTC cron runs the orphan scan (dry run only). Approve candidates in /admin.
