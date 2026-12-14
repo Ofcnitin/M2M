@@ -22,7 +22,7 @@ export function resolveBuckets(env: Env): StorageBuckets {
     if (!value) throw new StorageConfigError(`${label} must be an HTTPS public delivery URL.`);
     let parsed: URL;
     try { parsed = new URL(value); } catch { throw new StorageConfigError(`${label} must be a valid HTTPS public delivery URL.`); }
-    if (parsed.protocol !== "https:") throw new StorageConfigError(`${label} must use HTTPS.`);
+    if (parsed.protocol !== "https:") throw new StorageConfigError(`${label} must be an HTTPS public delivery URL.`);
     if (parsed.pathname !== "/" || parsed.search || parsed.hash || parsed.username || parsed.password) {
       throw new StorageConfigError(`${label} must be an HTTPS hostname without a path, query, or credentials.`);
     }
