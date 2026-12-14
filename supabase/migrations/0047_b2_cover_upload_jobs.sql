@@ -53,8 +53,8 @@ returns setof cover_upload_jobs language sql security definer set search_path = 
     select id from cover_upload_jobs
     where status = 'pending' or (status = 'processing' and updated_at < now() - interval '10 minutes')
     order by created_at
-    for update skip locked
     limit greatest(1, least(p_limit, 200))
+    for update skip locked
   )
   returning j.*
 $$;
