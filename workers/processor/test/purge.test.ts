@@ -58,3 +58,20 @@ test("account purge does not delete auth user when deletion request was cancelle
  try {assert.equal(await runAccountPurge(env,b.s3),0);} finally {restore();}
  assert.deepEqual(b.deleted,[]); assert.ok(!calls.some(x=>x.startsWith("DELETE")));
 });
+
+test("version cleanup fails closed when a truncated B2 listing omits its next marker",async()=>{
+ const fake={
+  listObjects:async()=>({objects:[{key:`avatars/${U}/a.png`,size:1,lastModified:new Date().toISOString()}],truncated:false}),
+  listObjectVersions:async()=>({versions:[],truncated:true}),
+  deleteObjectVersion:async()=>{},
+ } as unknown as B2S3;
+ await assert.rejects(()=>deletePrefix(fake,"public",`avatars/${U}/`),/truncated version listing without a next key marker/);
+});
+test("account purge listing fails loudly when B2 omits a continuation token",async()=>{
+ const fake={
+  listObjects:async()=>({objects:[],truncated:true}),
+  listObjectVersions:async()=>({versions:[],truncated:false}),
+  deleteObjectVersion:async()=>{},
+ } as unknown as B2S3;
+ await assert.rejects(()=>deletePrefix(fake,"public",`avatars/${U}/`),/truncated account listing without a continuation token/);
+});

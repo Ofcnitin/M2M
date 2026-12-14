@@ -18,10 +18,15 @@ export function assertEnv(env: Env) {
   const required: (keyof Env)[] = ["B2_ENDPOINT","B2_REGION","B2_APPLICATION_KEY_ID","B2_APPLICATION_KEY","B2_PUBLIC_BUCKET","B2_PRIVATE_BUCKET","SUPABASE_URL","SUPABASE_SERVICE_KEY"];
   const missing = required.filter(k => !env[k]);
   if (missing.length) throw new ConfigError(`Worker misconfigured, missing: ${missing.join(", ")}`);
-  if (/YOUR-PROJECT|example\\.supabase/i.test(env.SUPABASE_URL)) throw new ConfigError("SUPABASE_URL is still a placeholder");
+  if (/YOUR-PROJECT|example\.supabase/i.test(env.SUPABASE_URL)) throw new ConfigError("SUPABASE_URL is still a placeholder");
   if (env.B2_PUBLIC_BUCKET === env.B2_PRIVATE_BUCKET) throw new ConfigError("Public and private B2 buckets must be distinct");
-  const endpoint = new URL(env.B2_ENDPOINT);
-  if (endpoint.protocol !== "https:" || endpoint.hostname !== `s3.${env.B2_REGION}.backblazeb2.com`) throw new ConfigError("B2 endpoint and region do not match");
+  let endpoint: URL;
+  try { endpoint = new URL(env.B2_ENDPOINT); }
+  catch { throw new ConfigError("B2_ENDPOINT must be a valid HTTPS B2 endpoint"); }
+  if (endpoint.protocol !== "https:") throw new ConfigError("B2 endpoint must use HTTPS");
+  if (endpoint.hostname !== `s3.${env.B2_REGION}.backblazeb2.com` || endpoint.pathname !== "/" || endpoint.search || endpoint.hash || endpoint.username || endpoint.password) {
+    throw new ConfigError("B2 endpoint and region do not match");
+  }
 }
 export function makeStorage(env: Env) {
   assertEnv(env);
@@ -48,10 +53,10 @@ async function ratingForAsset(env: Env, key: string): Promise<string|null> {
   const rows=await db<{chapters:{series:{content_rating:string}|null}|null}[]>(env,`chapter_assets?storage_key=eq.${encodeURIComponent(key)}&select=chapters(series(content_rating))`);
   return rows[0]?.chapters?.series?.content_rating ?? null;
 }
-async function resolveBucket(env: Env, key: string, rating: string|null): Promise<string> {
+export function resolveBucket(env: Env, key: string, rating: string|null): string {
   if (rating === "mature" || privateKey(key)) return env.B2_PRIVATE_BUCKET;
-  if (rating !== null) return env.B2_PUBLIC_BUCKET;
-  throw new Retryable(`Content rating unresolved; refusing to guess storage bucket for ${key}`);
+  if (rating === "everyone" || rating === "teen") return env.B2_PUBLIC_BUCKET;
+  throw new Retryable(`Content rating unresolved or invalid; refusing to guess storage bucket for ${key}`);
 }
 async function readHead(s3:B2S3,bucket:string,key:string) {
   const meta=await s3.headObject(bucket,key); if(!meta) return null;
@@ -82,12 +87,12 @@ async function processChapter(env:Env,s3:B2S3,key:string) {
   if(all.some(x=>x.processing_status==="failed")) await db(env,gate,{method:"PATCH",body:JSON.stringify({publication_status:"failed"})});
   else if(all.length && all.every(x=>x.processing_status==="ready")) await db(env,gate,{method:"PATCH",body:JSON.stringify({publication_status:"draft"})});
 }
-async function processCover(env:Env,s3:B2S3,job:{id:string;series_id:string;object_key:string;mime_type:string;expected_size:number}) {
+async function processCover(env:Env,s3:B2S3,job:{id:string;series_id:string;object_key:string;mime_type:string;expected_size:number;created_at:string}) {
   const {id,series_id:seriesId,object_key:key,mime_type:mimeType,expected_size:expectedSize}=job;
   const rating=await ratingForSeries(env,seriesId), bucket=await resolveBucket(env,key,rating);
   const head=await readHead(s3,bucket,key);
   if(!head) {
-    if(Date.now()-Date.parse((job as any).created_at)>2*3600_000) {
+    if(Date.now()-Date.parse(job.created_at)>2*3600_000) {
       await db(env,`cover_upload_jobs?id=eq.${id}`,{method:"PATCH",body:JSON.stringify({status:"failed",last_error:"Upload object did not arrive within two hours",updated_at:new Date().toISOString()})});
     } else {
       await db(env,`cover_upload_jobs?id=eq.${id}`,{method:"PATCH",body:JSON.stringify({status:"pending",updated_at:new Date().toISOString()})});
@@ -118,14 +123,17 @@ async function processKey(env:Env,s3:B2S3,key:string) {
 }
 async function deleteAllVersions(s3:B2S3,bucket:string,key:string) {
   let keyMarker:string|undefined, versionMarker:string|undefined, pages=0;
-  do {
+  while (true) {
     const page=await s3.listObjectVersions(bucket,key,keyMarker,versionMarker,500);
     const matches=page.versions.filter(v=>v.key===key);
     for(const v of matches) await s3.deleteObjectVersion(bucket,key,v.versionId);
-    keyMarker=page.truncated?page.keyMarker:undefined;
-    versionMarker=page.truncated?page.versionIdMarker:undefined;
+    if (!page.truncated) break;
+    if (!page.keyMarker) throw new Error(`B2 returned a truncated version listing without a next key marker for ${key}`);
+    if (page.keyMarker===keyMarker && page.versionIdMarker===versionMarker) throw new Error(`B2 version listing did not advance for ${key}`);
+    keyMarker=page.keyMarker;
+    versionMarker=page.versionIdMarker;
     if(++pages>100) throw new Error(`Version deletion pagination limit reached for ${key}`);
-  } while(keyMarker || versionMarker);
+  }
 }
 async function runCleanup(env:Env,s3:B2S3) {
   const jobs=await db<{id:number;object_key:string}[]>(env,"rpc/cleanup_due",{method:"POST",body:JSON.stringify({p_limit:100})});
@@ -159,7 +167,9 @@ async function scanBucket(env:Env,s3:B2S3,bucket:string) {
       const referenced=old.filter(o=>!set.has(o.key)).map(o=>o.key);
       if(referenced.length) await db(env,"rpc/orphan_resolve",{method:"POST",body:JSON.stringify({p_keys:referenced})});
     }
-    seen+=page.objects.length; token=page.truncated?page.nextToken:undefined;
+    seen+=page.objects.length;
+    if (page.truncated && !page.nextToken) throw new Error(`B2 returned a truncated object listing without a continuation token for ${bucket}`);
+    token=page.truncated?page.nextToken:undefined;
     if(++pages>=40) break;
   } while(token);
   console.log(JSON.stringify({evt:"orphan_scan_bucket_done",bucket,pages,seen}));
@@ -191,6 +201,7 @@ export async function deletePrefix(s3:B2S3,bucket:string,prefix:string) {
   do {
     const page=await s3.listObjects(bucket,prefix,token,500);
     for(const o of page.objects) await deleteAllVersions(s3,bucket,o.key);
+    if (page.truncated && !page.nextToken) throw new Error(`B2 returned a truncated account listing without a continuation token for ${prefix}`);
     token=page.truncated?page.nextToken:undefined;
     if(++pages>100) throw new Error("Account purge listing exceeded safety limit");
   } while(token);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CHAPTER_KEY, COVER_KEY, classifyKey, bucketKindForKey, seriesIdFromKey, isRetryableStatus, retryDelaySeconds } from "../src/policy";
-import { assertEnv, makeStorage } from "../src/index";
+import { assertEnv, makeStorage, resolveBucket } from "../src/index";
 
 const SERIES="10000000-0000-0000-0000-000000000001";
 const CHAPTER="20000000-0000-0000-0000-000000000001";
@@ -31,6 +31,7 @@ test("B2 processor requires complete credentials and separate buckets",()=>{
  assert.doesNotThrow(()=>assertEnv(env));
  assert.throws(()=>assertEnv({...env,B2_PRIVATE_BUCKET:"m2m-media"}),/distinct/);
  assert.throws(()=>assertEnv({...env,B2_ENDPOINT:"http://s3.eu-central-003.backblazeb2.com"}),/HTTPS/);
+ assert.throws(()=>assertEnv({...env,B2_ENDPOINT:"not a URL"}),/valid HTTPS/);
  assert.throws(()=>assertEnv({...env,B2_REGION:"us-west-001"}),/do not match/);
  assert.throws(()=>assertEnv({...env,B2_APPLICATION_KEY:""}),/B2_APPLICATION_KEY/);
  assert.throws(()=>assertEnv({...env,SUPABASE_URL:"https://YOUR-PROJECT.supabase.co"}),/placeholder/);
@@ -38,4 +39,12 @@ test("B2 processor requires complete credentials and separate buckets",()=>{
 test("storage factory creates the B2 S3 client only after validating config",()=>{
  const client=makeStorage(env);
  assert.ok(client);
+});
+
+test("storage bucket selection fails closed for unknown ratings",()=>{
+ assert.equal(resolveBucket(env,chapterKey(true),"mature"),"m2m-media-private");
+ assert.equal(resolveBucket(env,chapterKey(),"everyone"),"m2m-media");
+ assert.equal(resolveBucket(env,chapterKey(),"teen"),"m2m-media");
+ assert.throws(()=>resolveBucket(env,chapterKey(),"unknown"),/unresolved or invalid/);
+ assert.equal(resolveBucket(env,chapterKey(true),null),"m2m-media-private");
 });
