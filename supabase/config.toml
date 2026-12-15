@@ -1,7 +1,8 @@
 # Committed Supabase CLI configuration (do not rely on `supabase init` in CI).
-# This is the LOCAL development/testing project. Production runs on the existing
-# M2M Supabase project (Mumbai / ap-south-1) and is migrated with
-# `supabase db push` — see docs/DATABASE_MIGRATION_GUIDE.md.
+# This is the LOCAL development/testing project. The user's hosted M2M Supabase
+# project is in eu-west-1 (Ireland); confirm the project ref in the dashboard before
+# any hosted migration. Production is migrated with `supabase db push` only after
+# backup and explicit release approval — see docs/DATABASE_MIGRATION_GUIDE.md.
 project_id = "m2m"
 
 [api]
@@ -39,7 +40,7 @@ enable_signup = true
 enable_confirmations = false # local only; production MUST require confirmation (see docs/PRODUCTION_DEPLOYMENT.md)
 
 [storage]
-enabled = false # media lives in Cloudflare R2, not Supabase Storage
+enabled = false # media is external object storage; provider is configured per deployment
 
 [analytics]
 enabled = false

@@ -16,8 +16,8 @@
 //   node scripts/migrate-mature-media.mjs --execute            (actually copy/update/delete)
 //   node scripts/migrate-mature-media.mjs --rollback [--execute]
 // Env (real mode): SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY
-// (or SUPABASE_SERVICE_KEY), R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
-// R2_BUCKET (public) and R2_PRIVATE_BUCKET (private, must differ) are both REQUIRED for --execute/--rollback.
+// (or SUPABASE_SERVICE_KEY), B2_ENDPOINT, B2_REGION, B2_APPLICATION_KEY_ID, B2_APPLICATION_KEY,
+// B2_PUBLIC_BUCKET (public) and B2_PRIVATE_BUCKET (private, must differ) are both REQUIRED for --execute/--rollback.
 //
 // --mock reads a fixtures JSON: { series: [...], chapters: [...], chapterAssets: [...],
 // migrationRows?: [...] } and only plans (no credentials, no network).
@@ -26,6 +26,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { buildInventory, planMigration, planRollback, buildReport } from "./migrate-mature-media-lib.mjs";
+import { S3Client, ListObjectVersionsCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -175,7 +176,7 @@ async function main() {
         await updateDbKey(sb, item, item.newKey);
         if (logRow) await sb.patch(`mature_media_migration?id=eq.${logRow.id}`, { status: "db_updated", updated_at: new Date().toISOString() });
         // Public copy is deleted ONLY after the copy is verified AND the DB points at the new key.
-        await withRetry(() => s3.send(new DeleteObjectCommand({ Bucket: pub, Key: item.oldKey })), `delete public ${item.oldKey}`);
+        await deleteAllObjectVersions(s3, pub, item.oldKey);
         if (logRow) await sb.patch(`mature_media_migration?id=eq.${logRow.id}`, { status: "deleted_public", updated_at: new Date().toISOString() });
         outcomes.set(outKey, "migrated");
         console.log(`[migrated] ${item.assetKind} ${item.assetId}: ${item.oldKey} -> ${item.newKey}`);
@@ -196,25 +197,62 @@ async function main() {
 // "migrate" objects onto a restricted/ key INSIDE the public bucket and then delete the original: still public,
 // and the only verified copy would be the one in the wrong place. There is no fallback.
 function publicBucketName() {
-  const b = process.env.R2_BUCKET?.trim();
-  if (!b) throw new Error("R2_BUCKET is required (no default).");
+  const b = process.env.B2_PUBLIC_BUCKET?.trim();
+  if (!b) throw new Error("B2_PUBLIC_BUCKET is required (no default).");
   return b;
 }
 function privateBucketName() {
-  const b = process.env.R2_PRIVATE_BUCKET?.trim();
-  if (!b) throw new Error("R2_PRIVATE_BUCKET is required (no fallback to the public bucket).");
-  if (b === publicBucketName()) throw new Error("R2_PRIVATE_BUCKET must differ from R2_BUCKET.");
+  const b = process.env.B2_PRIVATE_BUCKET?.trim();
+  if (!b) throw new Error("B2_PRIVATE_BUCKET is required (no fallback to the public bucket).");
+  if (b === publicBucketName()) throw new Error("B2_PRIVATE_BUCKET must differ from B2_PUBLIC_BUCKET.");
   return b;
 }
 
-// S3 client factory (only constructed in --execute paths, so --mock/--dry-run never need R2 credentials).
-import { S3Client } from "@aws-sdk/client-s3";
+// S3 client factory (only constructed in --execute paths, so --mock/--dry-run never need B2 credentials).
 function makeS3Impl() {
+  const region = process.env.B2_REGION?.trim();
+  const endpoint = process.env.B2_ENDPOINT?.trim().replace(/\/$/, "");
+  if (!region || !endpoint || endpoint !== `https://s3.${region}.backblazeb2.com`) {
+    throw new Error("B2_ENDPOINT and B2_REGION must identify the same HTTPS Backblaze region.");
+  }
+  if (!process.env.B2_APPLICATION_KEY_ID || !process.env.B2_APPLICATION_KEY) {
+    throw new Error("B2_APPLICATION_KEY_ID and B2_APPLICATION_KEY are required.");
+  }
+  if (publicBucketName() === privateBucketName()) throw new Error("B2 public and private buckets must differ.");
   return new S3Client({
-    region: "auto",
-    endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY },
+    region,
+    endpoint,
+    forcePathStyle: true,
+    credentials: { accessKeyId: process.env.B2_APPLICATION_KEY_ID, secretAccessKey: process.env.B2_APPLICATION_KEY },
   });
+}
+
+/** Permanently erase every version and delete marker for one exact key. */
+export async function deleteAllObjectVersions(s3, bucket, key) {
+  let keyMarker, versionIdMarker, pages = 0;
+  while (true) {
+    const page = await withRetry(
+      () => s3.send(new ListObjectVersionsCommand({ Bucket: bucket, Prefix: key, KeyMarker: keyMarker, VersionIdMarker: versionIdMarker, MaxKeys: 1000 })),
+      `list versions ${key}`,
+    );
+    const matches = [
+      ...(page.Versions ?? []).map((v) => ({ ...v, deleteMarker: false })),
+      ...(page.DeleteMarkers ?? []).map((v) => ({ ...v, deleteMarker: true })),
+    ].filter((v) => v.Key === key);
+    for (const version of matches) {
+      if (!version.VersionId) throw new Error(`B2 returned a version without an id for ${key}`);
+      await withRetry(
+        () => s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, VersionId: version.VersionId })),
+        `delete version ${key}`,
+      );
+    }
+    if (!page.IsTruncated) break;
+    if (!page.NextKeyMarker) throw new Error(`B2 returned a truncated version listing without a next key marker for ${key}`);
+    if (page.NextKeyMarker === keyMarker && page.NextVersionIdMarker === versionIdMarker) throw new Error(`B2 version listing did not advance for ${key}`);
+    keyMarker = page.NextKeyMarker;
+    versionIdMarker = page.NextVersionIdMarker;
+    if (++pages > 100) throw new Error(`Version deletion pagination limit reached for ${key}`);
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

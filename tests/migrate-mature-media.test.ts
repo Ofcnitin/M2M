@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-ignore - plain ESM lib with no type declarations
 import { buildInventory, planMigration, planRollback, buildReport, classifyKey } from "../scripts/migrate-mature-media-lib.mjs";
+import { deleteAllObjectVersions } from "../scripts/migrate-mature-media.mjs";
 
 const S1 = "11111111-1111-1111-1111-111111111111"; // mature
 const S2 = "22222222-2222-2222-2222-222222222222"; // public
@@ -86,4 +87,29 @@ test("rollback plan reverses db_updated rows only", () => {
   assert.equal(dbUpdated.revertDb, true);
   const copied = plan.find((p: { migrationId: string }) => p.migrationId === "m3");
   assert.equal(copied.revertDb, false); // DB never pointed at the new key yet
+});
+
+test("mature-media migration permanently removes every source version and delete marker", async () => {
+  const { ListObjectVersionsCommand, DeleteObjectCommand } = await import("@aws-sdk/client-s3");
+  const commands: any[] = [];
+  const pages = [
+    { IsTruncated: true, NextKeyMarker: "old/key.jpg", NextVersionIdMarker: "v2",
+      Versions: [{ Key: "old/key.jpg", VersionId: "v1" }, { Key: "old/key.jpg", VersionId: "v2" }],
+      DeleteMarkers: [{ Key: "old/key.jpg", VersionId: "d1" }, { Key: "old/key.jpg.tmp", VersionId: "unrelated" }] },
+    { IsTruncated: false, Versions: [{ Key: "old/key.jpg", VersionId: "v3" }], DeleteMarkers: [] },
+  ];
+  const fake = { send: async (command: any) => {
+    commands.push(command);
+    if (command instanceof ListObjectVersionsCommand) return pages.shift();
+    if (command instanceof DeleteObjectCommand) return {};
+    throw new Error("unexpected command");
+  }};
+  await deleteAllObjectVersions(fake, "public-bucket", "old/key.jpg");
+  const deleted = commands.filter(c => c instanceof DeleteObjectCommand).map(c => c.input.VersionId);
+  assert.deepEqual(deleted, ["v1", "v2", "d1", "v3"]);
+});
+
+test("mature-media migration rejects a truncated version listing without a continuation marker", async () => {
+  const fake = { send: async () => ({ IsTruncated: true, Versions: [], DeleteMarkers: [] }) };
+  await assert.rejects(() => deleteAllObjectVersions(fake, "public-bucket", "old/key.jpg"), /without a next key marker/);
 });

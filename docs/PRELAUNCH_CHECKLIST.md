@@ -1,69 +1,80 @@
 # Pre-Launch Checklist
 
-## Release blockers that are NOT code (must be completed by the release owner)
+This checklist is the release gate. A checked box must be supported by an actual test, dashboard state or reviewed document—not an assumption.
 
-These are honest, unresolved external items. The application is built to fail closed
-while they are outstanding.
+## Code and CI
 
-- [ ] **Qualified Indian legal counsel review** of the Privacy Policy, Terms, Copyright
-      policy, content classification, age-assurance model and grievance process. The
-      current pages describe the product accurately but are not legal advice and have
-      not been approved by counsel.
-- [ ] **Operator/legal review**: M2M currently identifies Nick Cartos as the solo-project
-      operator and grievance contact (nickcartos@gmail.com; Instagram `@_the.m2m`). The
-      operator requests that no postal address be published. Counsel must confirm the
-      correct legal operator designation, whether a postal address must be disclosed,
-      applicable jurisdiction, grievance handling commitments and whether any extra
-      contact channel is needed. The India IT Rules call for publishing the Grievance
-      Officer's name and contact details; see the [current MeitY rules](https://www.meity.gov.in/documents/act-and-policies/information-technology-intermediary-guidelines-and-digital-media-ethics-code-rules-2021-it-rules-2021-IjM5QjMtQWa).
-- [ ] **Data-protection review** (DPDP Act): lawful basis, notice, children's data,
-      retention, access/correction/deletion handling, breach process.
-- [ ] **Mature content remains OFF** until counsel approves it and the private-bucket
-      checks below are evidenced.
-- [ ] Confirm that self-declared age is acceptable; do not describe it as identity
-      verification.
+- [x] B2 S3-compatible storage adapter replaces R2-specific app storage operations on the feature branch (historical `src/lib/r2.ts` module name is retained for compatibility).
+- [x] Processor uses B2-compatible storage operations; no native R2 binding remains.
+- [x] Scheduled polling/reconciliation discovers pending chapter assets and registered cover uploads.
+- [ ] Polling is idempotent, bounded, concurrency-safe and retryable in a real B2/Supabase staging environment.
+- [x] B2 version-aware deletion is implemented with mock/unit coverage for processor cleanup, account purge and mature-media migration.
+- [x] App lint, typecheck, unit tests, Next.js production build and Cloudflare/vinext build pass on the B2 feature branch.
+- [x] Processor typecheck, unit tests, build and Wrangler validation pass on the B2 feature branch.
+- [x] Database migration/SQL suite, disposable local Supabase backend contract suite, and public browser E2E suite pass in GitHub Actions on the code-equivalent release commit.
+- [ ] Staging browser and backend E2E tests pass.
+- [ ] Secret scan confirms no credentials in source, build output, logs or artifacts.
 
-## Platform setup
+## Hosted services
 
-- [ ] Supabase production project in **ap-south-1 (Mumbai)**; migrations `0001`–`0044`
-      applied via the documented process.
-- [ ] Auth Site URL + allowed redirect URLs set; email confirmation enabled.
-- [ ] First admin bootstrapped.
-- [ ] R2 public bucket with CDN domain; R2 private bucket with **no** public domain.
-- [ ] `R2_PRIVATE_BUCKET` set and different from `R2_BUCKET`.
-- [ ] Object-create notifications on **both** buckets; queue + DLQ created.
-- [ ] Worker secrets and vars set; both Workers deployed; crons visible in the dashboard.
-- [ ] Custom domain attached; no placeholder URLs anywhere in configuration.
-- [ ] `/api/health` returns `ready` on the deployed origin.
+- [ ] Supabase project ref and region verified in dashboard. Previously recorded project: `ahmlyplusekptxuiffxs`, `eu-west-1` (Ireland).
+- [ ] Hosted migration history compared with repository migrations through `0047`; pending migrations reviewed before approval.
+- [ ] Auth Site URL, callback URLs, email confirmation and SMTP tested.
+- [ ] Backups/PITR configured and restore procedure rehearsed.
+- [ ] Separate staging and production Supabase projects/keys are used.
+- [ ] B2 account region and S3 endpoint confirmed.
+- [ ] Dedicated B2 application keys scoped to the required buckets and operations; master key is not used by the app.
+- [ ] One public-read bucket is configured for ordinary media; private bucket remains private for restricted media.
+- [ ] Public delivery hostname/TLS and browser CORS tested.
+- [ ] Private bucket has no public URL, CDN route or public-read access.
+- [ ] Cloudflare app and processor Workers have separate staging and production configuration.
+- [ ] Processor cron schedules, retry behaviour and operational alerts verified.
 
-## Security verification (on staging, then production)
+## Legal and operator release blockers
 
-- [ ] Anonymous and signed-in clients cannot read another user's `date_of_birth` or
-      age-policy state (`supabase/tests/0025_privacy_killswitch.sql`).
-- [ ] Registration without a DOB, with a future DOB, or under 13 is rejected by the
-      database (direct Auth call, not just the form).
-- [ ] Mature series and chapters are invisible while the switch is off — via the UI and
-      via direct PostgREST queries with the anon key.
-- [ ] A mature cover/media returns 403 for an ineligible account and a ≤300 s signed URL
-      for an eligible one.
-- [ ] Restarting/duplicating instances does not multiply rate limits (shared limiter).
-- [ ] No secrets in the repository or build output (`git grep` for keys, inspect `dist/`).
+- [ ] Qualified Indian legal counsel reviews Terms, Privacy Policy, copyright policy, content classification, age model and grievance process.
+- [ ] Operator identity/contact and grievance process are legally reviewed and accurate.
+- [ ] DPDP Act review covers lawful basis, notice, children's data, retention, user rights and breach handling.
+- [ ] Self-declared age is described accurately and is not represented as identity verification.
+- [ ] Mature content remains OFF unless all separate legal and technical gates are approved.
+
+## Security verification on staging
+
+- [ ] Anonymous and signed-in clients cannot read another user's DOB or age-policy state.
+- [ ] Registration without DOB, with future DOB, or under 13 is rejected by database enforcement.
+- [ ] Mature series/chapters are invisible while the platform switch is off, including direct anon API queries.
+- [ ] Restricted media is stored only in the private bucket.
+- [ ] Ineligible user receives 403 from mature media/cover routes; eligible access receives a short-lived signed URL.
+- [ ] No private object is reachable through the public media hostname.
+- [ ] Upload signing enforces ownership, MIME, size and rating-derived privacy.
+- [ ] Duplicate polling does not duplicate or corrupt processing.
+- [ ] Transient storage/database failure is retried; invalid media is marked failed.
+- [ ] Account deletion permanently removes all required object versions.
+- [ ] Admin portal uses separate host, MFA and audit logs.
+- [ ] Security headers and rate limits are verified.
 
 ## Functional smoke test
 
-- [ ] Home, Discover, series page and reader load on desktop and a mobile viewport.
-- [ ] Register (valid DOB) → confirm email → sign in → sign out.
-- [ ] Creator onboarding → create series → create chapter → upload images → Worker marks
-      them ready → publish → reader shows them.
-- [ ] Replace/reorder/remove an image; scheduled publish goes live via cron.
-- [ ] Reading progress persists; notifications arrive; comments/ratings work.
-- [ ] Report + admin moderation + copyright case workflow.
-- [ ] Analytics counters move.
+- [ ] Home, Discover, series page and reader work on desktop and mobile.
+- [ ] Registration, email confirmation, sign-in and sign-out work.
+- [ ] Creator onboarding and legal consent recording work.
+- [ ] Series and chapter creation/editing work.
+- [ ] Cover upload is validated and displayed.
+- [ ] Chapter upload is validated, marked ready, and publishable.
+- [ ] Replace, reorder, remove and retry upload flows work.
+- [ ] Scheduled publishing runs from cron.
+- [ ] Reader modes and progress sync work.
+- [ ] Library, follow, comments, ratings and notifications work.
+- [ ] Reports, moderation and copyright case workflows work.
+- [ ] Creator analytics work.
 
 ## Operations
 
-- [ ] Backups confirmed; restore point recorded; restore rehearsed at least once.
-- [ ] Runbooks (`PRODUCTION_DEPLOYMENT.md`, `WORKER_DEPLOYMENT.md`,
-      `BACKUP_RECOVERY_RUNBOOK.md`) reviewed by whoever is on call.
-- [ ] `SECURITY_CHECKLIST.md` reviewed sign-off.
-- [ ] Release tagged in Git; archive produced without secrets or build output.
+- [ ] Custom domain attached and TLS active.
+- [ ] `/api/health` reports ready on staging.
+- [ ] Backup restore has been rehearsed.
+- [ ] Rollback procedure tested.
+- [ ] Runbooks match deployed code and environment names.
+- [ ] Release commit tagged and source archive contains no secrets/build output.
+
+**Do not deploy production while any required code, privacy, backup, legal or staging gate remains unchecked.**

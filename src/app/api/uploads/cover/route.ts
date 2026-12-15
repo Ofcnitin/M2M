@@ -26,7 +26,12 @@ export async function POST(req: Request) {
   const base = `${s!.id}/cover/${randomUUID()}.${EXT[p.data.type]}`;
   const key = privacy === "private" ? restrictedKeyFor(base) : base;
   try {
-    return NextResponse.json({ key, url: await signUploadForPrivacy(key, p.data.type, privacy) });
+    const url = await signUploadForPrivacy(key, p.data.type, privacy);
+    const { error: registrationError } = await sb.rpc("register_cover_upload", {
+      p_series_id: s!.id, p_object_key: key, p_mime_type: p.data.type, p_expected_size: p.data.size,
+    });
+    if (registrationError) throw registrationError;
+    return NextResponse.json({ key, url });
   } catch {
     return NextResponse.json({ error: "Media storage is not configured for this content rating." }, { status: 503 });
   }

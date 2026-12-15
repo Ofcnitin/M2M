@@ -35,8 +35,15 @@ jobs:
         run: |
           test -f cloudflare.config.ts
           grep -q 'entrypoint: "vinext/server/fetch-handler"' cloudflare.config.ts
-          grep -q 'name: "m2m-web"' cloudflare.config.ts
+          grep -q 'name: workerName' cloudflare.config.ts
           test -d dist
+      - name: Verify isolated staging Worker/cache build
+        run: npm run build:vinext
+        env:
+          M2M_WORKER_NAME: m2m-web-staging
+          NEXT_PUBLIC_SUPABASE_URL: https://staging-example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-staging-anon-key
+          NEXT_PUBLIC_CDN_URL: https://staging-media.example.com
 
   database:
     name: database (all migrations + every SQL suite)
