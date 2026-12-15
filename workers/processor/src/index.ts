@@ -34,7 +34,7 @@ export function makeStorage(env: Env) {
 }
 const bucketName = (env: Env, isPrivate: boolean) => isPrivate ? env.B2_PRIVATE_BUCKET : env.B2_PUBLIC_BUCKET;
 const privateKey = (key: string) => key.startsWith("restricted/");
-const rest = (env: Env, path: string, init: RequestInit = {}) => fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, "Content-Type": "application/json", ...init.headers } });
+const rest = (env: Env, path: string, init: RequestInit = {}) => fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_SERVICE_KEY, "Content-Type": "application/json", ...init.headers } });
 async function db<T = unknown>(env: Env, path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try { res = await rest(env,path,init); } catch(e) { throw new Retryable(`Supabase unreachable: ${e}`); }
@@ -230,7 +230,7 @@ export async function runAccountPurge(env:Env,s3:B2S3,limit=20): Promise<number>
       for(const t of a.ticket_ids??[]) await deletePrefix(s3,env.B2_PRIVATE_BUCKET,`restricted/support/${t}/`);
       // Auth deletion happens only after storage erasure has completed and the request remains due.
       if(!await stillDue(env,a.user_id)) continue;
-      const res=await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${a.user_id}`,{method:"DELETE",headers:{apikey:env.SUPABASE_SERVICE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_KEY}`}});
+      const res=await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${a.user_id}`,{method:"DELETE",headers:{apikey:env.SUPABASE_SERVICE_KEY}});
       if(!res.ok && res.status!==404) throw new Error(`Auth delete failed: ${res.status}`);
       done++;
     } catch(e) { console.error(JSON.stringify({evt:"account_purge_failed",user:a.user_id,error:String(e).slice(0,300)})); }
